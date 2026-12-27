@@ -728,7 +728,9 @@ def test_pi_extension_startup_flag_reuses_existing_connect_path() -> None:
         r"startListener\(\s*pi,\s*ctx,\s*config,\s*explicitName,\s*null,",
         session_start_body,
     )
-    assert "notifyOnReady: true" in session_start_body
+    # Readiness reporting is chosen per reconnect identity so same-identity
+    # reloads stay silent; behavior tests cover success and failure reporting.
+    assert "notifyOnReady:" in session_start_body
 
     # The flag must not introduce a separate launch path or duplicate listener.
     flag_branch = session_start_body.split("if (flagPresent)", 1)[1]

@@ -1578,6 +1578,7 @@ async function startListener(
   messageBuffer = "";
   listenerReady = false;
   currentConnection = null;
+  let welcomed = false;
 
   proc.stdout?.on("data", (data: Buffer) => {
     // Ignore output from a child that is no longer the current listener or is
@@ -1606,13 +1607,16 @@ async function startListener(
           // The listener re-emits `welcome` after every reconnect once the
           // private bridge is ready, so queued control responses flush here.
           controlEngine?.onListenerReady();
-          if (options.notifyOnReady) {
+          // Report readiness once per listener process; automatic reconnects
+          // under the same identity stay silent.
+          if (options.notifyOnReady && !welcomed) {
             sendConnectionStatus(
               pi,
               "connected",
               connectedMessage(name, label),
             );
           }
+          welcomed = true;
           continue;
         }
         if (msg.op === "error") {
@@ -2359,8 +2363,15 @@ export default function (pi: ExtensionAPI) {
         }
         return;
       }
+      // Reconnecting under the same identity (for example on `/reload`) stays
+      // silent; a first connect or changed name/label is still reported.
+      const previousState = getConnectionState(ctx);
+      const sameIdentity =
+        previousState?.connected === true &&
+        previousState.name === explicitName &&
+        previousState.label === null;
       await startListener(pi, ctx, config, explicitName, null, {
-        notifyOnReady: true,
+        notifyOnReady: !sameIdentity,
       });
       return;
     }
@@ -2373,8 +2384,10 @@ export default function (pi: ExtensionAPI) {
         updateStatus(ctx, { ...state, connected: false });
         return;
       }
+      // The restored identity is unchanged, so a successful reconnect stays
+      // silent while failures still report through the listener paths.
       await startListener(pi, ctx, config, state.name, state.label, {
-        notifyOnReady: true,
+        notifyOnReady: false,
       });
     }
   });

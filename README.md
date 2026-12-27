@@ -74,6 +74,8 @@ The first connection starts a healthy local Core server automatically when neede
 pi --inter-agent pi-a
 ```
 
+Reconnecting under the same routing name and label stays silent, including after `/reload`, restoring or resuming a connected session, and automatic listener reconnects. A first connect, a changed name or label, an explicit disconnect, a failed connect or reconnect, and an unexpected listener exit are still reported.
+
 ## Message delivery
 
 Incoming direct messages, broadcasts, and channel publications use one of two delivery modes:

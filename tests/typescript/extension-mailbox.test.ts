@@ -1360,6 +1360,28 @@ test("connection transitions notify the model without triggering a turn", async 
   );
 });
 
+test("automatic listener reconnect emits one connected status", async () => {
+  await withEnv(
+    { project: { deliveryMode: "queued" } },
+    async ({ pi, listeners }) => {
+      const cmd = interAgentCommand(pi);
+      await cmd.handler("connect rx", pi.ctx);
+      const listener = listeners[listeners.length - 1];
+      listener.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+      await tick();
+      assert.equal(connectionStatuses(pi).length, 1);
+      assert.equal(pi.ctx.lastStatusText(), "IA: rx 🌐 ");
+
+      // The Python listener re-emits welcome after each automatic reconnect
+      // under the same identity; only the initial welcome is reported.
+      listener.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+      await tick();
+      assert.equal(connectionStatuses(pi).length, 1);
+      assert.equal(pi.ctx.lastStatusText(), "IA: rx 🌐 ");
+    },
+  );
+});
+
 test("replacing a listener emits one completed connection status", async () => {
   await withEnv(
     { project: { deliveryMode: "queued" } },
@@ -1743,6 +1765,8 @@ test("ordinary command-connected identity reconnects exactly once across reload 
         const listenersBefore = listeners.length;
         // Reload: shutdown stops the OLD listener first (preserving durable
         // connected state), exports to the carrier, then clears the old mailbox.
+        const statusesBeforeReload = connectionStatuses(pi).length;
+        assert.equal(statusesBeforeReload, 1);
         await runHandler(pi, "session_shutdown", { reason: "reload" }, pi.ctx);
         // The old listener process is gone; exactly one listener has been stopped.
         assert.equal(listeners.length, listenersBefore);
@@ -1767,6 +1791,9 @@ test("ordinary command-connected identity reconnects exactly once across reload 
         const listener2 = listeners[listeners.length - 1];
         listener2.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
         await tick();
+        // The restored reconnect under the same identity stays silent.
+        assert.equal(connectionStatuses(pi).length, statusesBeforeReload);
+        assert.equal(pi.ctx.lastStatusText(), "IA: rx ✉️x3 🌐 ");
         const finalState = pi.branch
           .slice()
           .reverse()
@@ -1828,6 +1855,8 @@ test("startup --inter-agent flag identity reconnects exactly once across reload"
         const listener1 = listeners[listeners.length - 1];
         listener1.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
         await tick();
+        const statusesBeforeReload = connectionStatuses(pi).length;
+        assert.equal(statusesBeforeReload, 1);
 
         emitMsg(listener1, "f1", "alice", `${MARKER}-f1`, { to: "worker-a" });
         await tick();
@@ -1836,6 +1865,17 @@ test("startup --inter-agent flag identity reconnects exactly once across reload"
         const listenersBefore = listeners.length;
         await runHandler(pi, "session_shutdown", { reason: "reload" }, pi.ctx);
         assert.equal(listener1.signalCode, "SIGTERM");
+        // Reload preserves the connected identity in the transcript for the
+        // matching flag start to recognize as a same-identity reconnect.
+        const preservedState = pi.branch
+          .slice()
+          .reverse()
+          .find((e) => e.customType === "inter-agent-state");
+        assert.deepEqual(preservedState?.data, {
+          name: "worker-a",
+          label: null,
+          connected: true,
+        });
         await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
         await tick();
         // The flag branch reconnects exactly once under the same flag name.
@@ -1843,6 +1883,9 @@ test("startup --inter-agent flag identity reconnects exactly once across reload"
         const listener2 = listeners[listeners.length - 1];
         listener2.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
         await tick();
+        // Reconnecting under the same flag identity stays silent.
+        assert.equal(connectionStatuses(pi).length, statusesBeforeReload);
+        assert.equal(pi.ctx.lastStatusText(), "IA: worker-a ✉️x1 🌐 ");
         const finalState = pi.branch
           .slice()
           .reverse()
@@ -1864,6 +1907,175 @@ test("startup --inter-agent flag identity reconnects exactly once across reload"
         assert.equal(read.details.read[0].id, "f1");
         assert.equal(read.details.read[0].body, `${MARKER}-f1`);
         assert.equal(mailboxNotices(pi).length, noticesBefore);
+      },
+    );
+  } finally {
+    _setReloadCarrierForTest(null);
+  }
+});
+
+test("startup flag reports a changed routing name after a connected session", async () => {
+  const carrier = new FakeCarrier();
+  _setReloadCarrierForTest(carrier);
+  try {
+    await withEnv(
+      { project: { deliveryMode: "queued" } },
+      async ({ pi, listeners }) => {
+        const cmd = interAgentCommand(pi);
+        await cmd.handler("connect rx --label worker", pi.ctx);
+        const listener1 = listeners[listeners.length - 1];
+        listener1.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+        assert.equal(connectionStatuses(pi).length, 1);
+
+        // The same transcript reconnects under a different startup-flag name.
+        pi.setFlagValue("other");
+        await runHandler(pi, "session_shutdown", { reason: "reload" }, pi.ctx);
+        await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
+        await tick();
+        const listener2 = listeners[listeners.length - 1];
+        listener2.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+
+        // A changed identity is still reported.
+        const statuses = connectionStatuses(pi);
+        assert.equal(statuses.length, 2);
+        assert.equal(
+          statuses[1].message.content,
+          'Connected to inter-agent message bus as "other".',
+        );
+        assert.equal(pi.ctx.lastStatusText(), "IA: other 🌐 ");
+      },
+    );
+  } finally {
+    _setReloadCarrierForTest(null);
+  }
+});
+
+test("startup flag reports a dropped label after a connected session", async () => {
+  const carrier = new FakeCarrier();
+  _setReloadCarrierForTest(carrier);
+  try {
+    await withEnv(
+      { project: { deliveryMode: "queued" } },
+      async ({ pi, listeners }) => {
+        const cmd = interAgentCommand(pi);
+        await cmd.handler("connect rx --label worker", pi.ctx);
+        const listener1 = listeners[listeners.length - 1];
+        listener1.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+        assert.equal(connectionStatuses(pi).length, 1);
+
+        // The flag carries no label, so the same name with a changed label is
+        // not the same identity.
+        pi.setFlagValue("rx");
+        await runHandler(pi, "session_shutdown", { reason: "reload" }, pi.ctx);
+        await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
+        await tick();
+        const listener2 = listeners[listeners.length - 1];
+        listener2.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+
+        const statuses = connectionStatuses(pi);
+        assert.equal(statuses.length, 2);
+        assert.equal(
+          statuses[1].message.content,
+          'Connected to inter-agent message bus as "rx".',
+        );
+      },
+    );
+  } finally {
+    _setReloadCarrierForTest(null);
+  }
+});
+
+test("failed silent reload reconnect reports the connect failure", async () => {
+  const carrier = new FakeCarrier();
+  _setReloadCarrierForTest(carrier);
+  try {
+    await withEnv(
+      { project: { deliveryMode: "queued" } },
+      async ({ pi, listeners }) => {
+        const cmd = interAgentCommand(pi);
+        await cmd.handler("connect rx", pi.ctx);
+        const listener1 = listeners[listeners.length - 1];
+        listener1.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+        const statusesBeforeReload = connectionStatuses(pi).length;
+
+        pi.setFlagValue(undefined);
+        await runHandler(pi, "session_shutdown", { reason: "reload" }, pi.ctx);
+        await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
+        await tick();
+        const listener2 = listeners[listeners.length - 1];
+        const notificationsBeforeFailure = pi.notifyLog.length;
+        listener2.emitStdout(
+          JSON.stringify({
+            op: "error",
+            code: "NAME_TAKEN",
+            message: "name is already connected",
+          }) + "\n",
+        );
+        await tick();
+
+        // The rejected silent reconnect still notifies the user as a failure.
+        const failures = pi.notifyLog
+          .slice(notificationsBeforeFailure)
+          .filter((entry) =>
+            entry.message.includes("[inter-agent] connect failed"),
+          );
+        assert.equal(failures.length, 1);
+        assert.ok(failures[0].message.includes("NAME_TAKEN"));
+        assert.equal(failures[0].type, "error");
+        assert.equal(connectionStatuses(pi).length, statusesBeforeReload);
+        const finalState = pi.branch
+          .slice()
+          .reverse()
+          .find((e) => e.customType === "inter-agent-state");
+        assert.equal(
+          (finalState?.data as { connected?: boolean } | undefined)?.connected,
+          false,
+        );
+      },
+    );
+  } finally {
+    _setReloadCarrierForTest(null);
+  }
+});
+
+test("failed silent flag reload reconnect reports the listener exit", async () => {
+  const carrier = new FakeCarrier();
+  _setReloadCarrierForTest(carrier);
+  try {
+    await withEnv(
+      { project: { deliveryMode: "queued" } },
+      async ({ pi, listeners }) => {
+        pi.setFlagValue("worker-a");
+        await runHandler(pi, "session_start", {}, pi.ctx);
+        await tick();
+        const listener1 = listeners[listeners.length - 1];
+        listener1.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+        const statusesBeforeReload = connectionStatuses(pi).length;
+
+        await runHandler(pi, "session_shutdown", { reason: "reload" }, pi.ctx);
+        await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
+        await tick();
+        const listener2 = listeners[listeners.length - 1];
+        const notificationsBeforeFailure = pi.notifyLog.length;
+        listener2.exit(1);
+        await tick();
+
+        // A silent reconnect whose listener exits still reports the failure.
+        const failures = pi.notifyLog
+          .slice(notificationsBeforeFailure)
+          .filter((entry) =>
+            entry.message.includes("[inter-agent] listener exited"),
+          );
+        assert.equal(failures.length, 1);
+        assert.ok(failures[0].message.includes("code 1"));
+        assert.equal(failures[0].type, "warning");
+        assert.equal(connectionStatuses(pi).length, statusesBeforeReload);
       },
     );
   } finally {

@@ -7,6 +7,10 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
+- Keep same-identity reconnects silent across `/reload`, session resume or
+  restore, and automatic listener reconnection while still reporting first
+  connects, identity changes, explicit disconnects, failures, and unexpected
+  listener exits.
 - Show native setup progress and clean up the loader after success, failure,
   cancellation, or reload.
 - Show unread mailbox counts in the connected footer and expose the current
