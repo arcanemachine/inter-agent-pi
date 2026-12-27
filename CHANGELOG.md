@@ -7,6 +7,10 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
+No unreleased changes.
+
+## 0.6.0 — 2026-12-27
+
 - Keep same-identity reconnects silent across `/reload`, session resume or
   restore, and automatic listener reconnection while still reporting first
   connects, identity changes, explicit disconnects, failures, and unexpected
