@@ -149,7 +149,7 @@ For the lower-level Python adapter commands and machine-readable output, see [`s
 
 ## Configuration
 
-The extension reads `inter-agent` settings from the following locations. The legacy `interAgent` namespace is also accepted:
+The extension reads `interAgent` settings from:
 
 1. global `~/.pi/agent/settings.json`;
 2. project `.pi/settings.json`.
@@ -160,7 +160,7 @@ A representative configuration is:
 
 ```json
 {
-  "inter-agent": {
+  "interAgent": {
     "host": "127.0.0.1",
     "port": 16837,
     "deliveryMode": "immediate",
@@ -193,7 +193,7 @@ Invalid delivery or debounce values fall back to their defaults with a warning.
 The extension selects the Python helper in this order:
 
 1. `INTER_AGENT_PI_HELPER`, when explicitly set to a compatible `inter-agent-pi` executable;
-2. `inter-agent.projectPaths`, using the first checkout whose `.venv/bin` contains compatible `inter-agent-pi`, `inter-agent-connect`, and `inter-agent-server` executables;
+2. `interAgent.projectPaths`, using the first checkout whose `.venv/bin` contains compatible `inter-agent-pi`, `inter-agent-connect`, and `inter-agent-server` executables;
 3. Pi's managed environment at `$HOME/.pi/agent/inter-agent/venv/bin`;
 4. compatible `inter-agent-*` executables on `PATH`.
 

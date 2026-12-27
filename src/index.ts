@@ -143,7 +143,6 @@ interface RawInterAgentConfig extends Omit<
 
 interface Settings {
   interAgent?: RawInterAgentConfig;
-  "inter-agent"?: RawInterAgentConfig;
 }
 
 function managedRuntimeVenv(): string {
@@ -274,10 +273,8 @@ function loadConfig(): InterAgentConfig {
       const parsed: Settings = JSON.parse(
         readFileSync(globalSettingsPath, "utf-8"),
       );
-      for (const configured of [parsed.interAgent, parsed["inter-agent"]]) {
-        if (configured) {
-          config = mergeConfig(config, configured, globalSettingsPath);
-        }
+      if (parsed.interAgent) {
+        config = mergeConfig(config, parsed.interAgent, globalSettingsPath);
       }
     } catch {
       // Invalid JSON, ignore
@@ -290,10 +287,8 @@ function loadConfig(): InterAgentConfig {
       const parsed: Settings = JSON.parse(
         readFileSync(projectSettingsPath, "utf-8"),
       );
-      for (const configured of [parsed.interAgent, parsed["inter-agent"]]) {
-        if (configured) {
-          config = mergeConfig(config, configured, projectSettingsPath);
-        }
+      if (parsed.interAgent) {
+        config = mergeConfig(config, parsed.interAgent, projectSettingsPath);
       }
     } catch {
       // Invalid JSON, ignore
@@ -2324,7 +2319,7 @@ export default function (pi: ExtensionAPI) {
       warnedInvalidMode = true;
       notify(
         "[inter-agent] config",
-        `inter-agent.deliveryMode ${JSON.stringify(config.deliveryMode)} is invalid; using "queued"`,
+        `interAgent.deliveryMode ${JSON.stringify(config.deliveryMode)} is invalid; using "queued"`,
         "warning",
       );
     }
@@ -2332,7 +2327,7 @@ export default function (pi: ExtensionAPI) {
       warnedInvalidDebounce = true;
       notify(
         "[inter-agent] config",
-        `inter-agent.mailboxNoticeDebounceMs is invalid; using ${MAILBOX_NOTICE_DEBOUNCE_MS_DEFAULT} ms`,
+        `interAgent.mailboxNoticeDebounceMs is invalid; using ${MAILBOX_NOTICE_DEBOUNCE_MS_DEFAULT} ms`,
         "warning",
       );
     }

@@ -330,7 +330,6 @@ function setupEnv(opts: {
   global?: Record<string, unknown>;
   project?: Record<string, unknown>;
   validProjectPaths?: string[];
-  namespace?: "camel" | "hyphen";
 }): { pi: FakePi; home: string; cwd: string } {
   const home = mkdtempSync(join(tmpdir(), "ia-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "ia-cwd-"));
@@ -353,12 +352,10 @@ function setupEnv(opts: {
     }
   }
   mkdirSync(join(home, ".pi", "agent"), { recursive: true });
-  const settingsNamespace =
-    opts.namespace === "hyphen" ? "inter-agent" : "interAgent";
   if (opts.global) {
     writeFileSync(
       join(home, ".pi", "agent", "settings.json"),
-      JSON.stringify({ [settingsNamespace]: opts.global }),
+      JSON.stringify({ interAgent: opts.global }),
     );
   }
   // Project settings always anchor getScripts at the temp project paths so
@@ -383,7 +380,6 @@ function withEnv(
     global?: Record<string, unknown>;
     project?: Record<string, unknown>;
     validProjectPaths?: string[];
-    namespace?: "camel" | "hyphen";
   },
   fn: (api: { pi: FakePi; listeners: FakeChildProcess[] }) => Promise<void>,
 ): Promise<void> {
@@ -744,10 +740,10 @@ test("invalid config keys warn exactly once after UI context is available", asyn
       // First session_start fires both warnings once.
       await runHandler(pi, "session_start", {}, pi.ctx);
       const modeWarnings = pi.notifyLog.filter((n) =>
-        n.message.includes("inter-agent.deliveryMode"),
+        n.message.includes("interAgent.deliveryMode"),
       );
       const debounceWarnings = pi.notifyLog.filter((n) =>
-        n.message.includes("inter-agent.mailboxNoticeDebounceMs"),
+        n.message.includes("interAgent.mailboxNoticeDebounceMs"),
       );
       assert.equal(modeWarnings.length, 1);
       assert.equal(debounceWarnings.length, 1);
@@ -757,11 +753,11 @@ test("invalid config keys warn exactly once after UI context is available", asyn
       await runHandler(pi, "session_start", {}, pi.ctx);
       const newMode = pi.notifyLog
         .slice(before)
-        .filter((n) => n.message.includes("inter-agent.deliveryMode"));
+        .filter((n) => n.message.includes("interAgent.deliveryMode"));
       const newDebounce = pi.notifyLog
         .slice(before)
         .filter((n) =>
-          n.message.includes("inter-agent.mailboxNoticeDebounceMs"),
+          n.message.includes("interAgent.mailboxNoticeDebounceMs"),
         );
       assert.equal(newMode.length, 0);
       assert.equal(newDebounce.length, 0);
@@ -1138,35 +1134,6 @@ test("delivery command accepts any leading i/q string for the mode", async () =>
       assert.ok(queuedNotify, `alias ${arg} did not switch to queued`);
     }
   });
-});
-
-test("hyphenated settings namespace configures immediate delivery", async () => {
-  await withEnv(
-    {
-      namespace: "hyphen",
-      global: { deliveryMode: "immediate" },
-      project: {},
-    },
-    async ({ pi, listeners }) => {
-      await interAgentCommand(pi).handler("delivery", pi.ctx);
-      assert.deepEqual(pi.notifyLog[pi.notifyLog.length - 1], {
-        message: "[inter-agent] delivery: current delivery mode: immediate",
-        type: "info",
-      });
-
-      await interAgentCommand(pi).handler("connect rx", pi.ctx);
-      emitDirectMsg(listeners[listeners.length - 1], "rx");
-      await tick();
-      assert.ok(
-        pi.messages.some((m) => m.message.customType === "inter-agent-message"),
-      );
-      assert.ok(
-        !pi.messages.some(
-          (m) => m.message.customType === "inter-agent-mailbox",
-        ),
-      );
-    },
-  );
 });
 
 test("project settings override global settings for delivery mode precedence", async () => {
