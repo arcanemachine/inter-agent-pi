@@ -647,13 +647,11 @@ test("queued notice provokes one non-steering awareness turn while idle", () => 
   // Hold for read decision only; no outbound action prescribed.
   assert.ok(
     host.notices[0].message.content.includes(
-      "Decide for yourself whether reading",
+      "Use inter_agent_read_messages to read and dequeue these",
     ),
   );
   assert.ok(
-    host.notices[0].message.content.includes(
-      "does not require a reply, acknowledgment, or any outbound action",
-    ),
+    host.notices[0].message.content.includes("no reply or action is required"),
   );
 });
 

@@ -1348,7 +1348,7 @@ test("system prompt stays identical across connection changes", async () => {
 
       const initial = await prompt();
       assert.ok(initial.startsWith("BASE\n\n"));
-      assert.match(initial, /inter_agent_whoami/);
+      assert.match(initial, /inter_agent_send/);
 
       await cmd.handler("connect first-name", pi.ctx);
       await welcome();
@@ -1392,7 +1392,7 @@ test("uses structured systemPromptOptions section when available without forcing
       };
 
       const initial = await runStructured();
-      assert.match(initial, /inter_agent_whoami/);
+      assert.match(initial, /inter_agent_send/);
       assert.ok(!initial.startsWith("\n"));
 
       await cmd.handler("connect first-name", pi.ctx);

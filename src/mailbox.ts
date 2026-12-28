@@ -282,8 +282,7 @@ export function buildNoticeContent(snap: MailboxSnapshot): string {
     ...snap.messages.map((entry) => `- ${entryLabel(entry)}`),
   ];
   lines.push(
-    "The inter_agent_read_messages tool can read and remove the queued bodies listed above. " +
-      "Decide for yourself whether reading them now advances the current authorized work; this notice does not require a reply, acknowledgment, or any outbound action.",
+    "Use inter_agent_read_messages to read and dequeue these only if relevant to current authorized work; no reply or action is required.",
   );
   return lines.join("\n");
 }
