@@ -1327,6 +1327,48 @@ test("connection transitions notify the model without triggering a turn", async 
   );
 });
 
+test("system prompt stays identical across connection changes", async () => {
+  await withEnv(
+    { project: { deliveryMode: "queued" } },
+    async ({ pi, listeners }) => {
+      const cmd = interAgentCommand(pi);
+      const prompt = async (): Promise<string> => {
+        const [handler] = pi.handlers.get("before_agent_start") ?? [];
+        assert.ok(handler, "before_agent_start handler not registered");
+        const result = (await handler({ systemPrompt: "BASE" }, pi.ctx)) as {
+          systemPrompt: string;
+        };
+        return result.systemPrompt;
+      };
+      const welcome = async (): Promise<void> => {
+        const listener = listeners[listeners.length - 1];
+        listener.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+      };
+
+      const initial = await prompt();
+      assert.ok(initial.startsWith("BASE\n\n"));
+      assert.match(initial, /inter_agent_whoami/);
+
+      await cmd.handler("connect first-name", pi.ctx);
+      await welcome();
+      assert.equal(await prompt(), initial);
+
+      await cmd.handler("rename second-name", pi.ctx);
+      await welcome();
+      const statuses = connectionStatuses(pi);
+      assert.match(
+        statuses[statuses.length - 1].message.content,
+        /second-name/,
+      );
+      assert.equal(await prompt(), initial);
+
+      await cmd.handler("disconnect", pi.ctx);
+      assert.equal(await prompt(), initial);
+    },
+  );
+});
+
 test("automatic listener reconnect emits one connected status", async () => {
   await withEnv(
     { project: { deliveryMode: "queued" } },
