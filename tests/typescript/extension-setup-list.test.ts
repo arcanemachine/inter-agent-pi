@@ -331,7 +331,7 @@ test("approved setup uses compatible pip source and verifies helpers", async () 
     await withExtension(home, cwd, async (pi) => {
       pi.ctx.confirmResult = true;
       await command(pi).handler("setup", pi.ctx);
-      assert.match(pi.ctx.confirmations[0] ?? "", /inter-agent-pi~=0\.3\.1/);
+      assert.match(pi.ctx.confirmations[0] ?? "", /inter-agent-pi~=0\.3\.2/);
       assert.deepEqual(
         calls.map((call) => call.args),
         [
@@ -352,7 +352,7 @@ test("approved setup uses compatible pip source and verifies helpers", async () 
             "--upgrade",
             "--no-cache-dir",
             "--",
-            "inter-agent-pi~=0.3.1",
+            "inter-agent-pi~=0.3.2",
           ],
         ],
       );

@@ -278,8 +278,8 @@ wheels = [
 
 [[package]]
 name = "inter-agent-core"
-version = "0.3.0"
-source = { git = "https://github.com/arcanemachine/inter-agent-core?rev=61b19a9f1fe0e8b5d19fd9cd7e2efc3a183541c1#61b19a9f1fe0e8b5d19fd9cd7e2efc3a183541c1" }
+version = "0.4.0"
+source = { git = "https://github.com/arcanemachine/inter-agent-core?rev=d339e60b8b9ef6eacfb4b7e63733e64750f183dd#d339e60b8b9ef6eacfb4b7e63733e64750f183dd" }
 dependencies = [
     { name = "cryptography" },
     { name = "websockets" },
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "inter-agent-pi"
-version = "0.3.1"
+version = "0.3.2"
 source = { editable = "." }
 dependencies = [
     { name = "inter-agent-core" },
@@ -305,7 +305,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "inter-agent-core", git = "https://github.com/arcanemachine/inter-agent-core?rev=61b19a9f1fe0e8b5d19fd9cd7e2efc3a183541c1" },
+    { name = "inter-agent-core", git = "https://github.com/arcanemachine/inter-agent-core?rev=d339e60b8b9ef6eacfb4b7e63733e64750f183dd" },
     { name = "websockets", specifier = "==16.0" },
 ]
 

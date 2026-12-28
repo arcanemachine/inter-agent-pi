@@ -17,7 +17,7 @@ from inter_agent.core import publish as core_publish
 from inter_agent.core import send as core_send
 from inter_agent.core import shutdown as core_shutdown
 from inter_agent.core import status as core_status
-from inter_agent.core.send import SendResult
+from inter_agent.core.send import ProtocolErrorResult, SendResult
 from inter_agent.core.shared import Limits, resolve_endpoint, validate_channel_name
 from websockets.exceptions import WebSocketException
 
@@ -37,13 +37,22 @@ def _expected_error_code(exc: Exception) -> int:
     return 1
 
 
+def _report_send_error(action: str, error: ProtocolErrorResult) -> int:
+    """Print a send error, marking outcomes where the message may still have arrived."""
+    outcome = "unconfirmed" if error.code == "DELIVERY_UNCONFIRMED" else "failed"
+    hint = ""
+    if error.code in {"DELIVERY_FAILED", "DELIVERY_UNCONFIRMED"}:
+        hint = "; it may have been delivered, so do not resend automatically"
+    print(
+        f"inter-agent-pi: {action} {outcome} ({error.code}): {error.message}{hint}",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def _send_result_code(result: SendResult) -> int:
     if result.error is not None:
-        print(
-            f"inter-agent-pi: delivery failed ({result.error.code}): {result.error.message}",
-            file=sys.stderr,
-        )
-        return 1
+        return _report_send_error("delivery", result.error)
     print(result.welcome)
     return 0
 
@@ -317,11 +326,7 @@ def publish(channel: str, text: str, from_name: str | None = None) -> int:
         return _expected_error_code(exc)
     # Pi publish success prints the welcome envelope, matching send/broadcast.
     if result.error is not None:
-        print(
-            f"inter-agent-pi: publish failed ({result.error.code}): {result.error.message}",
-            file=sys.stderr,
-        )
-        return 1
+        return _report_send_error("publish", result.error)
     print(result.welcome)
     return 0
 

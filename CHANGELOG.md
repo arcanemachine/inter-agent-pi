@@ -9,6 +9,15 @@ the split-generation source extracted from the coordinated monorepo
 
 No unreleased changes.
 
+## 0.6.4 — 2026-12-28
+
+- Update the Python helper to `0.3.2` with `inter-agent-core` `0.4.0`: sends and
+  publishes that the server could not confirm now report an error instead of
+  looking successful.
+- Say when an unconfirmed or partly failed message may still have been
+  delivered, so agents do not resend it automatically.
+- Require helper `inter-agent-pi~=0.3.2` in managed setup.
+
 ## 0.6.3 — 2026-12-28
 
 - Trim inter-agent bus instructions, inbound peer message guidance, mailbox notice guidance, and tool descriptions to reduce injected prompt size.

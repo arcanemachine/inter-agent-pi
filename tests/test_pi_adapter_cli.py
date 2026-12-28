@@ -969,3 +969,30 @@ class TestControlSend:
 
         with pytest.raises(SystemExit):
             main(["control-send"])
+
+
+@pytest.mark.parametrize(
+    ("code", "outcome"),
+    [("DELIVERY_UNCONFIRMED", "unconfirmed"), ("DELIVERY_FAILED", "failed")],
+)
+def test_uncertain_send_warns_against_resending(
+    code: str,
+    outcome: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def fake_publish(*args: object, **kwargs: object) -> SendResult:
+        del args, kwargs
+        return SendResult(
+            welcome="{}",
+            welcome_payload={},
+            error=ProtocolErrorResult(code=code, message="not confirmed", raw="{}"),
+        )
+
+    monkeypatch.setattr(core_publish, "publish_to_channel", fake_publish)
+
+    assert commands.publish("updates", "hello") == 1
+    assert capsys.readouterr().err.splitlines() == [
+        f"inter-agent-pi: publish {outcome} ({code}): not confirmed; "
+        "it may have been delivered, so do not resend automatically",
+    ]
