@@ -1369,6 +1369,56 @@ test("system prompt stays identical across connection changes", async () => {
   );
 });
 
+test("uses structured systemPromptOptions section when available without forcing raw prompt", async () => {
+  await withEnv(
+    { project: { deliveryMode: "queued" } },
+    async ({ pi, listeners }) => {
+      const cmd = interAgentCommand(pi);
+      const [handler] = pi.handlers.get("before_agent_start") ?? [];
+      assert.ok(handler, "before_agent_start handler not registered");
+
+      const runStructured = async (): Promise<string> => {
+        const sections: Record<string, string> = {};
+        const result = await handler(
+          {
+            systemPrompt: "BASE",
+            systemPromptOptions: { sections },
+          },
+          pi.ctx,
+        );
+        assert.equal(result, undefined);
+        assert.ok(sections.inter_agent);
+        return sections.inter_agent;
+      };
+
+      const initial = await runStructured();
+      assert.match(initial, /inter_agent_whoami/);
+      assert.ok(!initial.startsWith("\n"));
+
+      await cmd.handler("connect first-name", pi.ctx);
+      const listener = listeners[listeners.length - 1];
+      listener.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+      await tick();
+      assert.equal(await runStructured(), initial);
+
+      // Falls back to returning systemPrompt when an earlier handler already forced one.
+      const forcedSections: Record<string, string> = {};
+      const forcedResult = (await handler(
+        {
+          systemPrompt: "FORCED",
+          systemPromptOptions: {
+            sections: forcedSections,
+            forceSystemPrompt: "FORCED",
+          },
+        },
+        pi.ctx,
+      )) as { systemPrompt: string };
+      assert.ok(forcedResult.systemPrompt.startsWith("FORCED\n\n"));
+      assert.equal(forcedSections.inter_agent, undefined);
+    },
+  );
+});
+
 test("automatic listener reconnect emits one connected status", async () => {
   await withEnv(
     { project: { deliveryMode: "queued" } },

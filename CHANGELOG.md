@@ -7,7 +7,7 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
-No unreleased changes.
+- Register bus instructions in Pi's structured `systemPromptOptions.sections.inter_agent` section when available (instead of returning a forced `systemPrompt` string), keeping mid-turn `<model>` updates and prompt-cache reuse intact while preserving fallback compatibility for older Pi versions.
 
 ## 0.6.1 — 2026-12-27
 

@@ -2455,9 +2455,26 @@ export default function (pi: ExtensionAPI) {
     currentCtx = null;
   });
 
-  pi.on("before_agent_start", async (event) => ({
-    systemPrompt: event.systemPrompt + BUS_INSTRUCTIONS,
-  }));
+  pi.on("before_agent_start", async (event) => {
+    const promptOptions = (
+      event as {
+        systemPromptOptions?: {
+          sections?: Record<string, string>;
+          forceSystemPrompt?: string;
+        };
+      }
+    ).systemPromptOptions;
+    if (
+      promptOptions?.sections &&
+      promptOptions.forceSystemPrompt === undefined
+    ) {
+      promptOptions.sections.inter_agent = BUS_INSTRUCTIONS.trim();
+      return;
+    }
+    return {
+      systemPrompt: event.systemPrompt + BUS_INSTRUCTIONS,
+    };
+  });
 
   // Manual compaction reaches its terminal idle state without an
   // `agent_settled` event. Defer one settle pass until the compaction event
