@@ -7,6 +7,10 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
+No unreleased changes.
+
+## 0.6.1 — 2026-12-27
+
 - Keep the system prompt identical when a session connects, disconnects, or is
   renamed, so those changes no longer invalidate the prompt cache. The model
   gets its name from connection messages and `inter_agent_whoami`.
