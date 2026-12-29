@@ -7,6 +7,10 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
+No unreleased changes.
+
+## 0.6.5 — 2026-12-29
+
 - Tell the agent, when delivery switches to queued, when it gets mailbox notices
   and that it reads messages with `inter_agent_read_messages`.
 - Fix queued-mode notices staying stuck, so an idle agent was never woken, after
