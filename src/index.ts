@@ -761,6 +761,35 @@ function formatListSessions(sessions: ListSession[]): string {
     .join("\n");
 }
 
+const MESSAGE_PREVIEW_LINES = 3;
+
+/** The first lines of a message as wrapped at the current width. */
+class MessagePreview implements Component {
+  constructor(
+    private readonly text: string,
+    private readonly theme: Theme,
+    private readonly expandHint: string | undefined,
+  ) {}
+
+  render(width: number): string[] {
+    const styled = this.theme.fg("customMessageText", this.text);
+    const lines = new Text(styled, 0, 0).render(width);
+    const hidden = lines.length - MESSAGE_PREVIEW_LINES;
+    if (hidden <= 0) return lines;
+    const muted = (text: string) => this.theme.fg("muted", text);
+    const more = `… ${hidden} more line${hidden === 1 ? "" : "s"}`;
+    const footer = this.expandHint
+      ? muted(`${more} (`) + this.expandHint + muted(")")
+      : muted(more);
+    return [
+      ...lines.slice(0, MESSAGE_PREVIEW_LINES),
+      ...new Text(footer, 0, 0).render(width),
+    ];
+  }
+
+  invalidate(): void {}
+}
+
 // Compact one-line summary for the collapsed message renderer.
 function messageSummary(details: {
   from?: string;
@@ -784,7 +813,8 @@ function messageSummary(details: {
     return `sent ${toInfo} • ${chars} chars`;
   }
   if (details.from) {
-    return `from ${details.from} • ${chars} chars`;
+    const toInfo = details.toInfo ? ` ${details.toInfo}` : "";
+    return `from ${details.from}${toInfo} • ${chars} chars`;
   }
   return null;
 }
@@ -936,6 +966,12 @@ ${text}`;
     display: true,
     details: { from, text, toInfo, displayContent },
   };
+}
+
+// A sent message's own box appears at once while Pi is idle, but only at the end
+// of the turn while it is busy. Confirm the send separately only in that case.
+function notifySent(title: string, body: string): void {
+  if (currentCtx && !currentCtx.isIdle()) notify(title, body);
 }
 
 function showOutgoingInContext(
@@ -1678,13 +1714,7 @@ async function startListener(
             continue;
           }
           const mode = mailboxController?.getDeliveryMode() ?? "queued";
-          // Queued notifications are metadata only; immediate mode restores the
-          // existing bounded body notification (truncated inside `notify`).
-          notify(
-            `[inter-agent] ${meta.sender} ${meta.toInfo}`,
-            mode === "immediate" ? meta.body : "queued in mailbox",
-          );
-          mailboxController?.deliverInbound({
+          const visibility = mailboxController?.deliverInbound({
             msgId: meta.msgId,
             sender: meta.sender,
             body: meta.body,
@@ -1696,6 +1726,16 @@ async function startListener(
                 ? buildInboundMessage(meta.sender, meta.body, meta.toInfo)
                 : undefined,
           });
+          // The message or mailbox box already tells the user when it appears
+          // right away; a status line would show the same arrival twice.
+          if (visibility === "held") {
+            notify(
+              `[inter-agent] ${meta.sender} ${meta.toInfo}`,
+              mode === "immediate"
+                ? "waiting until the agent is idle"
+                : "queued in mailbox",
+            );
+          }
           updateStatus(ctx, currentConnection);
         }
       } catch {
@@ -2203,7 +2243,8 @@ export default function (pi: ExtensionAPI) {
     text?: string;
     toInfo?: string;
     outgoing?: boolean;
-  }>("inter-agent-message", (message, { expanded }, theme) => {
+  }>("inter-agent-message", (message, options, theme) => {
+    const { expanded } = options;
     const details =
       typeof message.details === "object" &&
       message.details !== null &&
@@ -2234,6 +2275,14 @@ export default function (pi: ExtensionAPI) {
       const summary = details ? messageSummary(details) : null;
       if (summary) {
         box.addChild(new Text(theme.fg("muted", summary), 0, 0));
+      }
+      if (details?.text) {
+        // Older Pi versions do not pass `keyHint`; the preview then omits it.
+        const { keyHint } = options as {
+          keyHint?: (keybinding: string, description: string) => string;
+        };
+        const hint = keyHint?.("app.tools.expand", "to expand");
+        box.addChild(new MessagePreview(details.text, theme, hint));
       }
     }
     return box as unknown as Component;
@@ -2745,7 +2794,7 @@ export default function (pi: ExtensionAPI) {
       );
       return;
     }
-    notify("[inter-agent] sent", `to ${to}`);
+    notifySent("[inter-agent] sent", `to ${to}`);
     showOutgoingInContext(pi, name, text, `to ${to}`);
   }
 
@@ -2776,7 +2825,7 @@ export default function (pi: ExtensionAPI) {
       );
       return;
     }
-    notify("[inter-agent] broadcast", "sent");
+    notifySent("[inter-agent] broadcast", "sent");
     showOutgoingInContext(pi, name, text, "broadcast");
   }
 
@@ -2813,7 +2862,7 @@ export default function (pi: ExtensionAPI) {
       );
       return;
     }
-    notify("[inter-agent] published", `on ${channel}`);
+    notifySent("[inter-agent] published", `on ${channel}`);
     showOutgoingInContext(pi, name, text, `on ${channel}`);
   }
 

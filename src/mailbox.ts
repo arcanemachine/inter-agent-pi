@@ -159,6 +159,12 @@ export interface MailboxNoticeMessage {
   details: MailboxSnapshot;
 }
 
+/**
+ * What the user sees of an arrival: "shown" when its box appears right away,
+ * "held" when nothing appears until later, "ignored" when it was dropped.
+ */
+export type InboundVisibility = "shown" | "held" | "ignored";
+
 export interface MailboxHost {
   /** True when the agent is idle (not streaming). */
   isIdle(): boolean;
@@ -472,10 +478,9 @@ export class MailboxDispatcher {
   }
 
   /** Inbound message routing. Decides queued vs immediate delivery. */
-  deliverInbound(dispatch: InboundDispatch): void {
+  deliverInbound(dispatch: InboundDispatch): InboundVisibility {
     if (this.mode === "immediate" && dispatch.immediateMessage) {
-      this.deliverImmediate(dispatch.immediateMessage);
-      return;
+      return this.deliverImmediate(dispatch.immediateMessage);
     }
     const outcome = this.mailbox.add({
       msgId: dispatch.msgId,
@@ -489,13 +494,13 @@ export class MailboxDispatcher {
       this.host.notifyWarning(
         "dropped an inbound message without a valid msg_id",
       );
-      return;
+      return "ignored";
     }
     if (outcome.status === "duplicate") {
       this.host.notifyWarning(
         `ignored duplicate message ${dispatch.msgId} from ${dispatch.sender} (first copy kept)`,
       );
-      return;
+      return "ignored";
     }
     if (outcome.evicted) {
       this.host.notifyWarning(
@@ -507,26 +512,30 @@ export class MailboxDispatcher {
     // yet entered context. Mark required even while a debounce timer is pending.
     this.noticeCurrent = false;
     this.scheduleNotice();
+    return this.canDeliverNow() && this.debounceMs === 0 ? "shown" : "held";
   }
 
-  private deliverImmediate(message: InboundImmediateMessage): void {
+  private canDeliverNow(): boolean {
+    return this.host.isIdle() && !this.host.hasPendingMessages();
+  }
+
+  private deliverImmediate(
+    message: InboundImmediateMessage,
+  ): InboundVisibility {
     // Deliver right away only when Pi is idle with no queued continuation and
     // nothing else is already waiting. Otherwise coalesce into the pending
     // burst; `flushImmediate`
     // (called on agent-end / settled) delivers them in arrival order and
     // triggers at most one new turn.
-    if (
-      this.host.isIdle() &&
-      !this.host.hasPendingMessages() &&
-      this.pendingImmediate.length === 0
-    ) {
+    if (this.canDeliverNow() && this.pendingImmediate.length === 0) {
       this.host.sendImmediate(message, true);
-      return;
+      return "shown";
     }
     if (this.pendingImmediate.length === 0) {
       this.immediateBurstGen = this.generation;
     }
     this.pendingImmediate.push({ message });
+    return "held";
   }
 
   /** Called when the agent run has settled (e.g. on agent-end). */
@@ -570,7 +579,7 @@ export class MailboxDispatcher {
   private holdOrDeliverNotice(): void {
     const snap = this.mailbox.snapshot();
     if (snap.unread === 0) return;
-    if (this.host.isIdle() && !this.host.hasPendingMessages()) {
+    if (this.canDeliverNow()) {
       this.pendingNotice = false;
       this.noticeCurrent = true;
       this.host.sendNotice(this.buildNotice(snap), true);
@@ -607,7 +616,7 @@ export class MailboxDispatcher {
 
   /** Flush waiting immediate bodies and notices only when truly settled. */
   settle(): void {
-    if (!this.host.isIdle() || this.host.hasPendingMessages()) return;
+    if (!this.canDeliverNow()) return;
     this.flushImmediate();
     this.flushNotices();
   }

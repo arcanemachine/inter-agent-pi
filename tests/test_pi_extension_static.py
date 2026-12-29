@@ -365,7 +365,7 @@ def test_pi_extension_registers_user_publish_command() -> None:
     publish_body = publish_body.split("async function handleChannels", 1)[0]
     assert '"publish",\n      channel,\n      text,\n      "--from",\n      name,' in publish_body
     assert '"--name"' not in publish_body
-    assert 'notify("[inter-agent] published", `on ${channel}`)' in publish_body
+    assert 'notifySent("[inter-agent] published", `on ${channel}`)' in publish_body
     assert "showOutgoingInContext(pi, name, text, `on ${channel}`)" in publish_body
 
     # Publish remains an explicit user command, not an agent-callable tool.
@@ -871,7 +871,7 @@ def test_pi_extension_registers_metadata_only_mailbox_notice() -> None:
     assert "const meta = deriveInboundMetadata(msg)" in msg_body
     assert "dropped an inbound message without a valid msg_id" in msg_body
     assert "continue;" in msg_body
-    assert 'mode === "immediate" ? meta.body : "queued in mailbox"' in msg_body
+    assert 'if (visibility === "held")' in msg_body
 
     # Inbound broadcast formatting remains distinct from direct delivery.
     assert 'if (toInfo === "via broadcast")' in content

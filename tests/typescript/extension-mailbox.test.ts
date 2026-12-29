@@ -1189,42 +1189,141 @@ test("project settings override global settings for delivery mode precedence", a
   );
 });
 
-test("queued user notification is metadata-only while immediate shows the bounded body", async () => {
-  // Immediate mode: the user notification carries the bounded body, matching the
-  // original behavior; queued mode notifies metadata only.
+test("an arrival gets a status line only while its box has to wait", async () => {
+  const cases = [
+    { deliveryMode: "immediate", waiting: "waiting until the agent is idle" },
+    { deliveryMode: "queued", waiting: "queued in mailbox" },
+  ];
+  for (const { deliveryMode, waiting } of cases) {
+    for (const idle of [true, false]) {
+      await withEnv(
+        { project: { deliveryMode } },
+        async ({ pi, listeners }) => {
+          await interAgentCommand(pi).handler("connect rx", pi.ctx);
+          pi.ctx.idle = idle;
+          emitDirectMsg(listeners[listeners.length - 1], "rx");
+          await tick();
+
+          const lines = pi.notifyLog
+            .map((entry) => entry.message)
+            .filter((message) => message.includes("alice"));
+          assert.deepEqual(
+            lines,
+            idle ? [] : [`[inter-agent] alice to rx: ${waiting}`],
+          );
+          const boxes = pi.messages.filter((m) =>
+            ["inter-agent-message", "inter-agent-mailbox"].includes(
+              m.message.customType,
+            ),
+          );
+          assert.equal(boxes.length, idle ? 1 : 0);
+        },
+      );
+    }
+  }
+});
+
+test("a debounced arrival keeps its status line until the notice appears", async () => {
   await withEnv(
-    {
-      global: { deliveryMode: "immediate" },
-      project: {},
-    },
+    { project: { deliveryMode: "queued", mailboxNoticeDebounceMs: 5000 } },
     async ({ pi, listeners }) => {
-      const cmd = interAgentCommand(pi);
-      await cmd.handler("connect rx", pi.ctx);
+      await interAgentCommand(pi).handler("connect rx", pi.ctx);
       emitDirectMsg(listeners[listeners.length - 1], "rx");
       await tick();
-      const immediateNotify = pi.notifyLog.find((n) =>
-        n.message.includes("[inter-agent] alice"),
+      assert.equal(mailboxNotices(pi).length, 0);
+      assert.ok(
+        pi.notifyLog.some((entry) =>
+          entry.message.includes("queued in mailbox"),
+        ),
       );
-      assert.ok(immediateNotify, "immediate inbound notify not shown");
-      assert.ok(immediateNotify!.message.includes(MARKER));
     },
   );
+});
 
+test("a duplicate arrival only reports the duplicate", async () => {
   await withEnv(
     { project: { deliveryMode: "queued" } },
     async ({ pi, listeners }) => {
-      const cmd = interAgentCommand(pi);
-      await cmd.handler("connect rx", pi.ctx);
-      emitDirectMsg(listeners[listeners.length - 1], "rx");
+      await interAgentCommand(pi).handler("connect rx", pi.ctx);
+      pi.ctx.idle = false;
+      const listener = listeners[listeners.length - 1];
+      emitMsg(listener, "m1", "alice", "one");
+      pi.notifyLog.length = 0;
+      emitMsg(listener, "m1", "alice", "one");
       await tick();
-      const queuedNotify = pi.notifyLog.find((n) =>
-        n.message.includes("[inter-agent] alice"),
-      );
-      assert.ok(queuedNotify, "queued inbound notify not shown");
-      assert.ok(!queuedNotify!.message.includes(MARKER));
-      assert.ok(queuedNotify!.message.includes("queued in mailbox"));
+      assert.equal(pi.notifyLog.length, 1);
+      assert.ok(pi.notifyLog[0].message.includes("ignored duplicate message"));
     },
   );
+});
+
+test("a collapsed message previews its first lines at the current width", async () => {
+  await withEnv({ project: {} }, async ({ pi }) => {
+    const theme = {
+      bg: (_color: string, text: string) => text,
+      fg: (_color: string, text: string) => text,
+    };
+    const render = (text: string, options: object, width = 42): string[] => {
+      const renderer = pi.renderers.get("inter-agent-message") as Handler;
+      const details = {
+        from: "alice",
+        text,
+        toInfo: "to rx",
+        displayContent: `FULL ${text}`,
+      };
+      const box = renderer({ content: "", details }, options, theme) as {
+        render(width: number): string[];
+      };
+      return box
+        .render(width)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(1);
+    };
+    const keyHint = (key: string, description: string) =>
+      `<${key}> ${description}`;
+
+    assert.deepEqual(render("short", { expanded: false }), [
+      "from alice to rx • 5 chars",
+      "short",
+    ]);
+    // One long line without breaks is cut after wrapping, from its start.
+    const long = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
+    const lines = render(long, { expanded: false, keyHint }, 60);
+    assert.equal(lines.length, 5);
+    assert.ok(lines[1].startsWith("word0 word1"));
+    assert.match(
+      lines[4],
+      /^… \d+ more lines \(<app\.tools\.expand> to expand\)$/,
+    );
+    // Older Pi versions pass no key hint.
+    assert.match(
+      render("1\n2\n3\n4", { expanded: false })[4],
+      /^… 1 more line$/,
+    );
+    assert.equal(render(long, { expanded: true }, 1000)[0], `FULL ${long}`);
+  });
+});
+
+test("a sent message is confirmed in a status line only while busy", async () => {
+  for (const idle of [true, false]) {
+    await withEnv({ project: {} }, async ({ pi, listeners }) => {
+      const cmd = interAgentCommand(pi);
+      await cmd.handler("connect rx", pi.ctx);
+      listeners[0].emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+      pi.ctx.idle = idle;
+      pi.notifyLog.length = 0;
+      await cmd.handler("send bob hello", pi.ctx);
+      assert.deepEqual(
+        pi.notifyLog.map((entry) => entry.message),
+        idle ? [] : ["[inter-agent] sent: to bob"],
+      );
+      const sent = pi.messages.filter(
+        (m) => m.message.customType === "inter-agent-message",
+      );
+      assert.equal(sent.length, 1);
+    });
+  }
 });
 
 test("explicit connect notifies before server readiness resolves", async () => {

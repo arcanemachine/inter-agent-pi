@@ -14,6 +14,9 @@ the split-generation source extracted from the coordinated monorepo
 - Fix the order of messages held for a busy agent in immediate mode: the first
   one reached the model last.
 - Fix a repeated mailbox notice when a run ended during the notice debounce.
+- Show each message once. Its box now appears without a separate status line and
+  previews the first lines; a status line appears only while the box has to wait
+  for a busy agent.
 - Color connection messages by state: green when connected, yellow when the
   connection is lost, neutral after a requested disconnect.
 
