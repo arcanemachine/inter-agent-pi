@@ -7,6 +7,8 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
+- Tell the agent, when delivery switches to queued, when it gets mailbox notices
+  and that it reads messages with `inter_agent_read_messages`.
 - Fix queued-mode notices staying stuck, so an idle agent was never woken, after
   Pi failed to start a run while a message was arriving.
 - Fix a repeated mailbox notice when a run ended during the notice debounce.

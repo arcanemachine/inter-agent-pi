@@ -1093,7 +1093,7 @@ test("delivery command notifies the agent without triggering a turn", async () =
       message: {
         customType: "inter-agent-delivery-change",
         content:
-          "Inter-agent message delivery is now queued for future arrivals. Existing unread mailbox messages remain queued and unchanged.",
+          "Inter-agent message delivery is now queued for future arrivals. When messages are waiting you get a notice without their text: right away if you are idle, otherwise after your current run. Read them with inter_agent_read_messages. Existing unread mailbox messages remain queued and unchanged.",
         display: false,
       },
       options: { triggerTurn: false },
