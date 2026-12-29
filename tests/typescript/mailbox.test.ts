@@ -374,10 +374,16 @@ test("immediate burst waiting behind active work triggers at most one new turn",
   assert.equal(triggered, 1);
   assert.equal(followups, 2);
   assert.equal(host.immediates.length, 3);
-  // First delivered with a trigger, rest as follow-up context.
-  assert.equal(host.immediates[0].triggerTurn, true);
-  assert.equal(host.immediates[1].triggerTurn, false);
-  assert.equal(host.immediates[2].triggerTurn, false);
+  // Only the last one triggers. Pi holds back a triggering message while it
+  // reports agent_settled, so any message sent after it would overtake it.
+  assert.deepEqual(
+    host.immediates.map((i) => [i.message.content, i.triggerTurn]),
+    [
+      ["content-a", false],
+      ["content-b", false],
+      ["content-c", true],
+    ],
+  );
 
   // A second waiting burst after the agent runs again also triggers once.
   host.immediates.length = 0;

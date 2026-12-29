@@ -513,8 +513,8 @@ export class MailboxDispatcher {
     // Deliver right away only when Pi is idle with no queued continuation and
     // nothing else is already waiting. Otherwise coalesce into the pending
     // burst; `flushImmediate`
-    // (called on agent-end / settled) triggers at most one new turn and
-    // delivers the rest as non-triggering follow-up context.
+    // (called on agent-end / settled) delivers them in arrival order and
+    // triggers at most one new turn.
     if (
       this.host.isIdle() &&
       !this.host.hasPendingMessages() &&
@@ -537,12 +537,12 @@ export class MailboxDispatcher {
       this.pendingImmediate = [];
       return;
     }
-    const [first, ...rest] = burst;
     this.pendingImmediate = [];
-    this.host.sendImmediate(first.message, true);
-    for (const item of rest) {
-      this.host.sendImmediate(item.message, false);
-    }
+    // The last message triggers the turn. Pi holds back a triggering message
+    // while it reports agent_settled, so any sent after it would overtake it.
+    burst.forEach((item, index) => {
+      this.host.sendImmediate(item.message, index === burst.length - 1);
+    });
   }
 
   private cancelNoticeTimer(): void {

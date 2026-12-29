@@ -11,6 +11,8 @@ the split-generation source extracted from the coordinated monorepo
   and that it reads messages with `inter_agent_read_messages`.
 - Fix queued-mode notices staying stuck, so an idle agent was never woken, after
   Pi failed to start a run while a message was arriving.
+- Fix the order of messages held for a busy agent in immediate mode: the first
+  one reached the model last.
 - Fix a repeated mailbox notice when a run ended during the notice debounce.
 - Color connection messages by state: green when connected, yellow when the
   connection is lost, neutral after a requested disconnect.
