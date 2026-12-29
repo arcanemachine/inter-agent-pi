@@ -870,9 +870,12 @@ function notifyCommandFailure(
 const notifyDefaultFailure: FailureNotifier = (title, body, remedy) =>
   notifyCommandFailure(title, body, remedy);
 
+/** "lost" is a disconnect the user did not ask for. */
+type ConnectionStatus = "connected" | "disconnected" | "lost";
+
 function sendConnectionStatus(
   pi: ExtensionAPI,
-  status: "connected" | "disconnected",
+  status: ConnectionStatus,
   message: string,
 ): void {
   pi.sendMessage(
@@ -1743,14 +1746,14 @@ async function startListener(
       if (wasConnected) {
         sendConnectionStatus(
           pi,
-          "disconnected",
+          "lost",
           `${DISCONNECTED_MESSAGE} Listener exited: ${body}`,
         );
       } else {
         notify("[inter-agent] listener exited", body, "warning");
       }
     } else if (wasConnected) {
-      sendConnectionStatus(pi, "disconnected", DISCONNECTED_MESSAGE);
+      sendConnectionStatus(pi, "lost", DISCONNECTED_MESSAGE);
     }
   });
 
@@ -2170,13 +2173,25 @@ export default function (pi: ExtensionAPI) {
 
   // ── Custom message renderer ──────────────────────────────────────────────
   // Connection status messages are visible in both the transcript and model
-  // context, but never trigger a turn.
+  // context, but never trigger a turn. The leading "Connected"/"Disconnected"
+  // carries the state's color.
   pi.registerMessageRenderer<{
-    status?: "connected" | "disconnected";
+    status?: ConnectionStatus;
   }>("inter-agent-status", (message, _options, theme) => {
     const content = typeof message.content === "string" ? message.content : "";
+    const status = message.details?.status;
+    const color =
+      status === "connected"
+        ? "success"
+        : status === "lost"
+          ? "warning"
+          : "customMessageText";
+    const [state] = content.split(" ", 1);
+    const rest = content.slice(state.length);
+    const text =
+      theme.fg(color, theme.bold(state)) + theme.fg("customMessageText", rest);
     const box = new Box(1, 1, (t) => theme.bg("customMessageBg", t));
-    box.addChild(new Text(theme.fg("customMessageText", content), 0, 0));
+    box.addChild(new Text(text, 0, 0));
     return box as unknown as Component;
   });
 

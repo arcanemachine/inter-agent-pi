@@ -10,6 +10,8 @@ the split-generation source extracted from the coordinated monorepo
 - Fix queued-mode notices staying stuck, so an idle agent was never woken, after
   Pi failed to start a run while a message was arriving.
 - Fix a repeated mailbox notice when a run ended during the notice debounce.
+- Color connection messages by state: green when connected, yellow when the
+  connection is lost, neutral after a requested disconnect.
 
 ## 0.6.4 — 2026-12-28
 

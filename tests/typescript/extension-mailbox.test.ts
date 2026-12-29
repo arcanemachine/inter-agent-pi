@@ -1482,6 +1482,40 @@ test("replacing a listener emits one completed connection status", async () => {
   );
 });
 
+test("connection messages color the leading state word", async () => {
+  await withEnv({ project: {} }, async ({ pi }) => {
+    const theme = {
+      bg: (_color: string, text: string) => text,
+      fg: (color: string, text: string) => `<${color}>${text}</>`,
+      bold: (text: string) => text,
+    };
+    const render = (content: string, status: string): string => {
+      const renderer = pi.renderers.get("inter-agent-status") as Handler;
+      const message = { content, details: { status } };
+      const box = renderer(message, { expanded: false }, theme) as {
+        render(width: number): string[];
+      };
+      return box.render(200).join("\n");
+    };
+    const body = "<customMessageText> now</>";
+    assert.ok(
+      render("Connected now", "connected").includes(
+        `<success>Connected</>${body}`,
+      ),
+    );
+    assert.ok(
+      render("Disconnected now", "disconnected").includes(
+        `<customMessageText>Disconnected</>${body}`,
+      ),
+    );
+    assert.ok(
+      render("Disconnected now", "lost").includes(
+        `<warning>Disconnected</>${body}`,
+      ),
+    );
+  });
+});
+
 test("unexpected listener exit notifies the model of disconnection", async () => {
   await withEnv(
     { project: { deliveryMode: "queued" } },
@@ -1502,6 +1536,7 @@ test("unexpected listener exit notifies the model of disconnection", async () =>
         "Disconnected from inter-agent message bus.",
       );
       assert.equal(statuses[1].message.display, true);
+      assert.deepEqual(statuses[1].message.details, { status: "lost" });
       assert.deepEqual(statuses[1].options, {
         triggerTurn: false,
         deliverAs: "followUp",

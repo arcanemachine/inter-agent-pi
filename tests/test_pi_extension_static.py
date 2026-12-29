@@ -222,7 +222,7 @@ def test_pi_extension_notifies_when_server_connection_closes() -> None:
 
     listener_body = content.split("async function startListener", 1)[1]
     listener_body = listener_body.split("async function stopListener", 1)[0]
-    assert 'sendConnectionStatus(pi, "disconnected", DISCONNECTED_MESSAGE)' in listener_body
+    assert 'sendConnectionStatus(pi, "lost", DISCONNECTED_MESSAGE)' in listener_body
     assert "Disconnected from inter-agent message bus." in content
     assert "Use /inter-agent connect" in listener_body
 
@@ -235,8 +235,7 @@ def test_pi_extension_sends_connection_status_to_model_without_turn() -> None:
     assert '{ deliverAs: "followUp", triggerTurn: false }' in content
     assert "Connected to inter-agent message bus as" in content
     assert "Disconnected from inter-agent message bus." in content
-    assert 'pi.registerMessageRenderer<{\n    status?: "connected" | "disconnected";' in content
-    assert 'theme.fg("customMessageText", content)' in content
+    assert "pi.registerMessageRenderer<{\n    status?: ConnectionStatus;" in content
 
 
 def test_pi_extension_send_command_gates_on_connection() -> None:
