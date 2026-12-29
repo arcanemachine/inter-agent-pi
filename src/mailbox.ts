@@ -545,11 +545,13 @@ export class MailboxDispatcher {
     }
   }
 
+  private cancelNoticeTimer(): void {
+    this.noticeTimer?.();
+    this.noticeTimer = null;
+  }
+
   private scheduleNotice(): void {
-    if (this.noticeTimer) {
-      this.noticeTimer();
-      this.noticeTimer = null;
-    }
+    this.cancelNoticeTimer();
     const gen = this.generation;
     const fire = (): void => {
       this.noticeTimer = null;
@@ -559,19 +561,17 @@ export class MailboxDispatcher {
     this.noticeTimer = this.host.schedule(fire, this.debounceMs);
   }
 
-  // When Pi is idle with no queued continuation and no notice is already
-  // pending, a queued arrival provokes one metadata-only mailbox-awareness turn
-  // right away. Otherwise the latest arrival just marks one notice pending; on
+  // When Pi is idle with no queued continuation, a queued arrival provokes one
+  // metadata-only mailbox-awareness turn right away. It also covers a notice
+  // still pending from a run that ended without settling, which Pi does when
+  // starting a run fails. Otherwise the latest arrival just marks one notice pending; on
   // settle (`flushNotices`) that pending notice is rebuilt from the current
   // mailbox and emitted as a single latest complete snapshot.
   private holdOrDeliverNotice(): void {
     const snap = this.mailbox.snapshot();
     if (snap.unread === 0) return;
-    if (
-      this.host.isIdle() &&
-      !this.host.hasPendingMessages() &&
-      !this.pendingNotice
-    ) {
+    if (this.host.isIdle() && !this.host.hasPendingMessages()) {
+      this.pendingNotice = false;
       this.noticeCurrent = true;
       this.host.sendNotice(this.buildNotice(snap), true);
       return;
@@ -596,6 +596,9 @@ export class MailboxDispatcher {
     if (!this.pendingNotice) return;
     this.pendingNotice = false;
     if (this.noticeBurstGen !== this.generation) return;
+    // This notice covers every unread message, so a debounce timer still
+    // running for a later arrival would only announce the same ones again.
+    this.cancelNoticeTimer();
     const snap = this.mailbox.snapshot();
     if (snap.unread === 0) return;
     this.noticeCurrent = true;
@@ -626,10 +629,7 @@ export class MailboxDispatcher {
   /** Stop all work and clear state for an explicit session shutdown. */
   shutdown(): void {
     this.generation += 1;
-    if (this.noticeTimer) {
-      this.noticeTimer();
-      this.noticeTimer = null;
-    }
+    this.cancelNoticeTimer();
     this.pendingImmediate = [];
     this.pendingNotice = false;
     this.noticeCurrent = false;

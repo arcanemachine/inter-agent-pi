@@ -736,6 +736,44 @@ test("queued arrival waits while idle with a queued continuation", () => {
   );
 });
 
+test("an idle arrival is announced when a run ended without settling", () => {
+  const host = new FakeHost();
+  const mailbox = makeDispatcher(host, "queued", 0);
+  // Pi can fail while starting a run: it returns to idle without agent_settled,
+  // leaving the notice for the first arrival pending.
+  host.idle = false;
+  mailbox.deliverInbound(queuedDispatch("a", "body-a", "alice"));
+  host.firePending();
+  host.idle = true;
+  mailbox.deliverInbound(queuedDispatch("b", "body-b", "bob"));
+  host.firePending();
+  assert.equal(host.notices.length, 1);
+  assert.equal(host.notices[0].triggerTurn, true);
+  assert.deepEqual(
+    host.notices[0].message.details.messages.map((m) => m.id),
+    ["a", "b"],
+  );
+  mailbox.settle();
+  assert.equal(host.notices.length, 1);
+});
+
+test("a settled notice cancels the debounce timer of an arrival it covers", () => {
+  const host = new FakeHost();
+  const mailbox = makeDispatcher(host, "queued", 100);
+  host.idle = false;
+  mailbox.deliverInbound(queuedDispatch("a", "body-a", "alice"));
+  host.firePending();
+  mailbox.deliverInbound(queuedDispatch("b", "body-b", "bob"));
+  host.idle = true;
+  mailbox.settle();
+  assert.deepEqual(
+    host.notices[0].message.details.messages.map((m) => m.id),
+    ["a", "b"],
+  );
+  assert.equal(host.pendingCount(), 0);
+  assert.equal(host.notices.length, 1);
+});
+
 test("queued notice never steers or aborts, and is body-free", () => {
   const host = new FakeHost();
   const mailbox = makeDispatcher(host, "queued", 0);
