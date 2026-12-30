@@ -7,7 +7,8 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
-No unreleased changes.
+- Deliver immediate-mode messages to a busy agent after its current step instead
+  of holding them until the agent is idle.
 
 ## 0.6.5 — 2026-12-29
 

@@ -172,7 +172,7 @@ export interface MailboxHost {
   hasPendingMessages(): boolean;
   /** Deliver a metadata-only mailbox notice as follow-up context. */
   sendNotice(message: MailboxNoticeMessage, triggerTurn: boolean): void;
-  /** Deliver an immediate body as follow-up context. */
+  /** Deliver an immediate body, steering it into a run that is active. */
   sendImmediate(message: InboundImmediateMessage, triggerTurn: boolean): void;
   /** Show a bounded, metadata-only warning to the user. */
   notifyWarning(body: string): void;
@@ -524,9 +524,9 @@ export class MailboxDispatcher {
   ): InboundVisibility {
     // Deliver right away only when Pi is idle with no queued continuation and
     // nothing else is already waiting. Otherwise coalesce into the pending
-    // burst; `flushImmediate`
-    // (called on agent-end / settled) delivers them in arrival order and
-    // triggers at most one new turn.
+    // burst; `flushImmediate` delivers it in arrival order when the current
+    // turn ends, or on settle. Messages wait here and not in Pi's steering
+    // queue, because aborting a run in the TUI discards that queue.
     if (this.canDeliverNow() && this.pendingImmediate.length === 0) {
       this.host.sendImmediate(message, true);
       return "shown";
@@ -538,7 +538,10 @@ export class MailboxDispatcher {
     return "held";
   }
 
-  /** Called when the agent run has settled (e.g. on agent-end). */
+  /**
+   * Deliver the waiting burst with at most one trigger. Called when a turn of
+   * an active run ends, so the next turn sees it, and when the run settles.
+   */
   flushImmediate(): void {
     const burst = this.pendingImmediate;
     if (burst.length === 0) return;
@@ -549,6 +552,7 @@ export class MailboxDispatcher {
     this.pendingImmediate = [];
     // The last message triggers the turn. Pi holds back a triggering message
     // while it reports agent_settled, so any sent after it would overtake it.
+    // At a turn end Pi appends the others before it steers the last one in.
     burst.forEach((item, index) => {
       this.host.sendImmediate(item.message, index === burst.length - 1);
     });

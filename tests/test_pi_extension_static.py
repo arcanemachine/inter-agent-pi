@@ -844,18 +844,18 @@ def test_pi_extension_registers_metadata_only_mailbox_notice() -> None:
     assert '"inter-agent-mailbox"' in content
 
     # Queued notices provoke a metadata-only mailbox-awareness turn using
-    # non-steering follow-up delivery; steer/abort are gone entirely.
+    # non-steering follow-up delivery. Nothing aborts the run.
     notice_body = content.split("sendNotice: (message, triggerTurn)", 1)[1]
-    notice_body = notice_body.split("notifyWarning", 1)[0]
+    notice_body = notice_body.split("sendImmediate", 1)[0]
     assert 'deliverAs: "followUp"' in notice_body
     assert 'deliverAs: "nextTurn"' not in notice_body
-    assert 'deliverAs: "steer"' not in content
+    assert 'deliverAs: "steer"' not in notice_body
     assert "ctx.abort()" not in content
 
-    # Immediate bodies use the same non-steering follow-up delivery.
+    # Immediate bodies steer, so a busy agent sees them after its current step.
     immediate_body = content.split("sendImmediate: (message, triggerTurn)", 1)[1]
     immediate_body = immediate_body.split("notifyWarning", 1)[0]
-    assert 'deliverAs: "followUp"' in immediate_body
+    assert 'deliverAs: "steer"' in immediate_body
 
     # Notice guidance neutrally leaves the read decision to the agent without
     # prescribing acknowledgment, reply, or outbound action.

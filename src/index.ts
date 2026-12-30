@@ -1732,7 +1732,7 @@ async function startListener(
             notify(
               `[inter-agent] ${meta.sender} ${meta.toInfo}`,
               mode === "immediate"
-                ? "waiting until the agent is idle"
+                ? "arrives after the current step"
                 : "queued in mailbox",
             );
           }
@@ -2182,7 +2182,7 @@ export default function (pi: ExtensionAPI) {
       sendNotice: (message, triggerTurn) =>
         pi.sendMessage(message, { triggerTurn, deliverAs: "followUp" }),
       sendImmediate: (message, triggerTurn) =>
-        pi.sendMessage(message, { triggerTurn, deliverAs: "followUp" }),
+        pi.sendMessage(message, { triggerTurn, deliverAs: "steer" }),
       notifyWarning: (body) => notify("[inter-agent] mailbox", body, "warning"),
       schedule: (fn, ms) => {
         const handle = setTimeout(fn, ms);
@@ -2542,6 +2542,18 @@ export default function (pi: ExtensionAPI) {
   });
   pi.on("session_compact_failed", () => {
     scheduleCompactionSettle();
+  });
+
+  // Hand waiting immediate bodies to an active run between its turns. Pi reads
+  // its steering queue right after this event.
+  pi.on("turn_end", async (event, ctx) => {
+    // A failed or aborted turn does not lead to another one here, so messages
+    // wait for the retry or for settle.
+    const stopReason =
+      event.message.role === "assistant" ? event.message.stopReason : undefined;
+    if (stopReason === "error" || stopReason === "aborted") return;
+    if (ctx.signal?.aborted) return;
+    mailbox.flushImmediate();
   });
 
   // When the agent run has fully settled (after retries, compaction, and queued

@@ -424,7 +424,7 @@ test("immediate arrival waits while idle with a queued continuation", () => {
   assert.equal(host.immediates[0].message.details.text, "body-a");
 });
 
-test("immediate delivery never calls steer or abort", () => {
+test("immediate delivery while idle sends no warning or notice", () => {
   const host = new FakeHost();
   const mailbox = makeDispatcher(host, "immediate", 0);
   host.idle = true;
@@ -432,8 +432,6 @@ test("immediate delivery never calls steer or abort", () => {
     ...queuedDispatch("a"),
     immediateMessage: immediateMessage("a"),
   });
-  // The host interface exposes no steer or abort; delivery only uses
-  // sendImmediate with follow-up delivery.
   assert.equal(host.immediates.length, 1);
   assert.equal(host.warnings.length, 0);
   assert.equal(host.notices.length, 0);

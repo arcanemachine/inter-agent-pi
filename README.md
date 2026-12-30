@@ -80,10 +80,10 @@ Reconnecting under the same routing name and label stays silent, including after
 
 Incoming direct messages, broadcasts, and channel publications use one of two delivery modes:
 
-| Mode        | Behavior                                                                                                                                                                            |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queued`    | Default. Stores bodies in the in-memory mailbox and shows a metadata-only notice. The model reads messages with `inter_agent_read_messages`, or the user flushes them into context. |
-| `immediate` | Places future message bodies directly into follow-up context. An idle Pi starts a turn immediately; a busy Pi holds arrivals until the active work settles.                         |
+| Mode        | Behavior                                                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `queued`    | Default. Stores bodies in the in-memory mailbox and shows a metadata-only notice. The model reads messages with `inter_agent_read_messages`, or the user flushes them into context.                                      |
+| `immediate` | Places future message bodies directly into context. An idle Pi starts a turn immediately; a busy Pi receives them after the current step (the model response and its tool calls), without waiting for the run to finish. |
 
 Select a mode for the current Pi runtime, or query the current mode without changing it:
 

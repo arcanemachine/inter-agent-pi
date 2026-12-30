@@ -1191,7 +1191,7 @@ test("project settings override global settings for delivery mode precedence", a
 
 test("an arrival gets a status line only while its box has to wait", async () => {
   const cases = [
-    { deliveryMode: "immediate", waiting: "waiting until the agent is idle" },
+    { deliveryMode: "immediate", waiting: "arrives after the current step" },
     { deliveryMode: "queued", waiting: "queued in mailbox" },
   ];
   for (const { deliveryMode, waiting } of cases) {
@@ -1846,6 +1846,60 @@ test("session_compact_failed flushes immediate arrivals after compaction clears"
       });
       await tick();
       assert.equal(inboundMessages(pi).length, 1);
+    },
+  );
+});
+
+test("a busy agent receives immediate arrivals when its turn ends", async () => {
+  await withEnv(
+    { project: { deliveryMode: "immediate" } },
+    async ({ pi, listeners }) => {
+      await interAgentCommand(pi).handler("connect rx", pi.ctx);
+      const listener = listeners[listeners.length - 1];
+      listener.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+      pi.ctx.idle = false;
+      for (const id of ["m1", "m2"]) {
+        listener.emitStdout(
+          JSON.stringify({
+            op: "msg",
+            msg_id: id,
+            from_name: "alice",
+            text: id,
+          }) + "\n",
+        );
+      }
+      await tick();
+      assert.equal(inboundMessages(pi).length, 0);
+
+      // These turns lead to no further turn, so the messages keep waiting.
+      for (const stopReason of ["error", "aborted"]) {
+        await runHandler(
+          pi,
+          "turn_end",
+          { message: { role: "assistant", stopReason } },
+          pi.ctx,
+        );
+      }
+      const turnEnd = { message: { role: "assistant", stopReason: "toolUse" } };
+      await runHandler(pi, "turn_end", turnEnd, {
+        signal: AbortSignal.abort(),
+      });
+      assert.equal(inboundMessages(pi).length, 0);
+
+      await runHandler(pi, "turn_end", turnEnd, pi.ctx);
+      await runHandler(pi, "turn_end", turnEnd, pi.ctx);
+      pi.ctx.idle = true;
+      await runHandler(pi, "agent_settled");
+      assert.deepEqual(
+        inboundMessages(pi).map((m) => [
+          (m.message.details as { text: string }).text,
+          m.options,
+        ]),
+        [
+          ["m1", { triggerTurn: false, deliverAs: "steer" }],
+          ["m2", { triggerTurn: true, deliverAs: "steer" }],
+        ],
+      );
     },
   );
 });
