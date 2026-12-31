@@ -7,6 +7,10 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
+No unreleased changes.
+
+## 0.7.1 — 2026-12-31
+
 - Reconnect a session under the same name when it is reopened after quitting Pi
   or switching to another session. Sessions connected with an earlier version
   need one manual `/inter-agent connect`.
