@@ -74,6 +74,10 @@ The first connection starts a healthy local Core server automatically when neede
 pi --inter-agent pi-a
 ```
 
+A session that was connected when you left it reconnects under the same name when you open it again, whether you quit Pi or switched to another session. After an explicit disconnect or a lost connection it stays disconnected. If another session has taken the name, Pi reports that once and does not retry.
+
+A copy of a session, such as one made with `/fork`, `/clone`, `--fork` or by a forked subagent, starts disconnected. Connect it with `/inter-agent connect` or start it with `--inter-agent`. A session file that was moved or renamed counts as a copy.
+
 Reconnecting under the same routing name and label stays silent, including after `/reload`, restoring or resuming a connected session, and automatic listener reconnects. A first connect, a changed name or label, an explicit disconnect, a failed connect or reconnect, and an unexpected listener exit are still reported.
 
 ## Message delivery

@@ -24,6 +24,7 @@ class FakeCtx {
   readonly sessionManager = {
     getBranch: () => this.branch,
     getSessionId: () => "doctor-session",
+    getSessionFile: () => undefined,
   };
   readonly ui = {
     notify: (message: string, type = "info") =>

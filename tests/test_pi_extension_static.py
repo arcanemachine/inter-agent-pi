@@ -98,25 +98,23 @@ def test_pi_extension_stop_listener_is_awaited_by_lifecycle_callers() -> None:
     assert "await stopListener(pi, ctx, { expected: true })" in start_body
     assert "await stopListener(pi, ctx, { expected: true })" in disconnect_body
     # The shutdown handler stops the listener, preserving durable connected
-    # routing state only for a same-process `/reload` so the matching
-    # session_start reconnects the same identity once; other reasons clear it.
+    # routing state so the same session reconnects once when it starts again.
     assert "const targetCtx = currentCtx ?? ctx;" in shutdown_body
     assert "let stopped = true;" in shutdown_body
     assert "stopped = await stopListener(pi, targetCtx, {" in shutdown_body
     assert "expected: true," in shutdown_body
-    assert "preserveDurableConnected: reload," in shutdown_body
+    assert "preserveDurableConnected: true," in shutdown_body
     assert 'const reload = event?.reason === "reload";' in shutdown_body
     # Export the reload handoff only after the old listener actually stops;
     # a failed/incomplete stop fails closed: no handoff, carrier reset, and
     # durable connected state cleared so no replacement listener is created.
-    assert "if (reload && ctx) {" in shutdown_body
     assert "resolveReloadCarrier().reset();" in shutdown_body
-    assert "if (!stopped) {" in shutdown_body
-    assert "persistState(pi, { ...state, connected: false });" in shutdown_body
+    assert "if (!stopped && ctx) {" in shutdown_body
+    assert "persistState(pi, ctx, { ...state, connected: false });" in shutdown_body
     assert "mailbox.exportReloadHandoff(" in shutdown_body
     export_idx = shutdown_body.index("mailbox.exportReloadHandoff(")
-    stopped_branch_idx = shutdown_body.index("} else {")
-    assert stopped_branch_idx < export_idx
+    reload_branch_idx = shutdown_body.index("} else if (reload && ctx) {")
+    assert reload_branch_idx < export_idx
 
 
 def test_pi_extension_disconnect_reports_success_or_failure_after_stop() -> None:

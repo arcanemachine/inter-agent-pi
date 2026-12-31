@@ -32,6 +32,7 @@ class FakeCtx {
   readonly sessionManager = {
     getBranch: () => [],
     getSessionId: () => "setup-list-session",
+    getSessionFile: () => undefined,
   };
   readonly notifications: { message: string; type: string }[] = [];
   readonly widgetRenders: string[] = [];

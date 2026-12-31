@@ -92,6 +92,7 @@ class FakeCtx {
   readonly sessionManager: {
     getBranch(): BranchEntry[];
     getSessionId(): string;
+    getSessionFile(): string | undefined;
   };
   readonly ui: {
     notify: (m: string, t?: string) => void;
@@ -102,6 +103,7 @@ class FakeCtx {
   idle = true;
   pendingMessages = false;
   sessionId = "reload-session-1";
+  sessionFile: string | undefined = "/sessions/reload-session-1.jsonl";
   waitForIdleCalls = 0;
   #idleWaiters: (() => void)[] = [];
 
@@ -116,6 +118,7 @@ class FakeCtx {
     this.sessionManager = {
       getBranch: () => branch,
       getSessionId: () => this.sessionId,
+      getSessionFile: () => this.sessionFile,
     };
     this.ui = {
       notify: (message, type = "info") => notifyLog.push({ message, type }),
@@ -1997,6 +2000,8 @@ test("ordinary command-connected identity reconnects exactly once across reload 
           name: "rx",
           label: null,
           connected: true,
+          sessionId: pi.ctx.sessionId,
+          sessionFile: pi.ctx.sessionFile,
         });
 
         emitMsg(listener1, "d1", "alice", `${MARKER}-d1`, { to: "rx" });
@@ -2028,6 +2033,8 @@ test("ordinary command-connected identity reconnects exactly once across reload 
           name: "rx",
           label: null,
           connected: true,
+          sessionId: pi.ctx.sessionId,
+          sessionFile: pi.ctx.sessionFile,
         });
 
         await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
@@ -2049,6 +2056,8 @@ test("ordinary command-connected identity reconnects exactly once across reload 
           name: "rx",
           label: null,
           connected: true,
+          sessionId: pi.ctx.sessionId,
+          sessionFile: pi.ctx.sessionFile,
         });
 
         // The old unread IDs survive in the mailbox; bodies surface only on read.
@@ -2122,6 +2131,8 @@ test("startup --inter-agent flag identity reconnects exactly once across reload"
           name: "worker-a",
           label: null,
           connected: true,
+          sessionId: pi.ctx.sessionId,
+          sessionFile: pi.ctx.sessionFile,
         });
         await runHandler(pi, "session_start", { reason: "reload" }, pi.ctx);
         await tick();
@@ -2141,6 +2152,8 @@ test("startup --inter-agent flag identity reconnects exactly once across reload"
           name: "worker-a",
           label: null,
           connected: true,
+          sessionId: pi.ctx.sessionId,
+          sessionFile: pi.ctx.sessionFile,
         });
 
         const read = (await readTool(pi).execute(
@@ -2463,6 +2476,186 @@ test("non-reload shutdown/start reasons clear the handoff and start empty", asyn
   }
 });
 
+// ── Reconnect by session identity ────────────────────────────────
+
+/** Connect a session as "rx" without the startup flag. */
+async function connectRx(
+  pi: FakePi,
+  listeners: FakeChildProcess[],
+): Promise<FakeChildProcess> {
+  await interAgentCommand(pi).handler("connect rx", pi.ctx);
+  const listener = listeners[listeners.length - 1];
+  listener.emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+  await tick();
+  return listener;
+}
+
+function savedState(pi: FakePi): unknown {
+  return pi.branch
+    .slice()
+    .reverse()
+    .find((e) => e.customType === "inter-agent-state")?.data;
+}
+
+function savedConnected(pi: FakePi): boolean | undefined {
+  return (savedState(pi) as { connected?: boolean } | undefined)?.connected;
+}
+
+// Pi reports "startup" when a session is reopened in a new process and
+// "resume" when the user switches back to it.
+for (const [left, reopened] of [
+  ["quit", "startup"],
+  ["new", "resume"],
+  ["resume", "resume"],
+  ["fork", "resume"],
+]) {
+  test(`a connected session left by ${left} reconnects once when reopened`, async () => {
+    await withEnv({}, async ({ pi, listeners }) => {
+      const listener1 = await connectRx(pi, listeners);
+      const statuses = connectionStatuses(pi).length;
+
+      await runHandler(pi, "session_shutdown", { reason: left }, pi.ctx);
+      assert.equal(listener1.signalCode, "SIGTERM");
+      assert.equal(listeners.length, 1);
+
+      await runHandler(pi, "session_start", { reason: reopened }, pi.ctx);
+      await tick();
+      assert.equal(listeners.length, 2);
+      assert.deepEqual(listeners[1].spawnArgs, ["connect", "rx"]);
+      listeners[1].emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+      await tick();
+      assert.equal(savedConnected(pi), true);
+      assert.equal(pi.ctx.lastStatusText(), "IA: rx 🌐 ");
+      assert.equal(connectionStatuses(pi).length, statuses);
+    });
+  });
+}
+
+for (const [copy, sessionId, sessionFile] of [
+  // /fork, /clone, --fork and forked subagents get a new session ID.
+  ["a forked session", "fork-1", "/sessions/fork-1.jsonl"],
+  // A byte-for-byte copy keeps the ID, but not the file.
+  ["a copied file", "reload-session-1", "/tmp/copy/session.jsonl"],
+]) {
+  test(`${copy} starts disconnected and silent`, async () => {
+    for (const reason of ["startup", "fork", "resume"]) {
+      await withEnv({}, async ({ pi, listeners }) => {
+        await connectRx(pi, listeners);
+        await runHandler(pi, "session_shutdown", { reason: "fork" }, pi.ctx);
+        const statuses = connectionStatuses(pi).length;
+        const notices = pi.notifyLog.length;
+
+        pi.ctx.sessionId = sessionId;
+        pi.ctx.sessionFile = sessionFile;
+        await runHandler(pi, "session_start", { reason }, pi.ctx);
+        await tick();
+        assert.equal(listeners.length, 1);
+        assert.equal(connectionStatuses(pi).length, statuses);
+        assert.equal(pi.notifyLog.length, notices);
+
+        // The original's name is not presented as this session's own.
+        const whoami = (await pi.tools
+          .get("inter_agent_whoami")!
+          .execute("c", {}, undefined, undefined, pi.ctx)) as {
+          details: { saved_name: string | null; saved_connected: boolean };
+        };
+        assert.equal(whoami.details.saved_name, null);
+        assert.equal(whoami.details.saved_connected, false);
+
+        // Joining on request makes the connection its own from then on.
+        await interAgentCommand(pi).handler("connect copy", pi.ctx);
+        listeners[1].emitStdout(JSON.stringify({ op: "welcome" }) + "\n");
+        await tick();
+        await runHandler(pi, "session_shutdown", { reason: "quit" }, pi.ctx);
+        await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+        await tick();
+        assert.deepEqual(listeners[2].spawnArgs, ["connect", "copy"]);
+      });
+    }
+  });
+}
+
+test("the startup flag connects a forked session", async () => {
+  await withEnv({}, async ({ pi, listeners }) => {
+    await connectRx(pi, listeners);
+    await runHandler(pi, "session_shutdown", { reason: "quit" }, pi.ctx);
+    pi.ctx.sessionId = "fork-1";
+    pi.ctx.sessionFile = "/sessions/fork-1.jsonl";
+    pi.setFlagValue("worker-a");
+    await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+    await tick();
+    assert.equal(listeners.length, 2);
+    assert.deepEqual(listeners[1].spawnArgs, ["connect", "worker-a"]);
+  });
+});
+
+test("state saved without a session identity does not reconnect", async () => {
+  await withEnv({}, async ({ pi, listeners }) => {
+    pi.branch.push({
+      type: "custom",
+      customType: "inter-agent-state",
+      data: { name: "rx", label: null, connected: true },
+    });
+    await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+    await tick();
+    assert.equal(listeners.length, 0);
+  });
+});
+
+test("an explicit disconnect stays disconnected after quitting and reopening", async () => {
+  await withEnv({}, async ({ pi, listeners }) => {
+    await connectRx(pi, listeners);
+    await interAgentCommand(pi).handler("disconnect", pi.ctx);
+    await runHandler(pi, "session_shutdown", { reason: "quit" }, pi.ctx);
+    await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+    await tick();
+    assert.equal(listeners.length, 1);
+    assert.equal(savedConnected(pi), false);
+  });
+});
+
+test("a lost, kicked or rejected connection stays disconnected after quitting and reopening", async () => {
+  const failures: ((listener: FakeChildProcess) => void)[] = [
+    (listener) => listener.exit(1),
+    ...["KICKED", "NAME_TAKEN"].map(
+      (code) => (listener: FakeChildProcess) =>
+        listener.emitStdout(
+          JSON.stringify({ op: "error", code, message: "no" }) + "\n",
+        ),
+    ),
+  ];
+  for (const fail of failures) {
+    await withEnv({}, async ({ pi, listeners }) => {
+      fail(await connectRx(pi, listeners));
+      await tick();
+      await runHandler(pi, "session_shutdown", { reason: "quit" }, pi.ctx);
+      await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+      await tick();
+      assert.equal(listeners.length, 1);
+      assert.equal(savedConnected(pi), false);
+    });
+  }
+});
+
+test("a reopened session whose name was taken reports it once and gives up", async () => {
+  await withEnv({}, async ({ pi, listeners }) => {
+    await connectRx(pi, listeners);
+    await runHandler(pi, "session_shutdown", { reason: "quit" }, pi.ctx);
+    const notices = pi.notifyLog.length;
+    await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+    await tick();
+    listeners[1].emitStdout(
+      JSON.stringify({ op: "error", code: "NAME_TAKEN", message: "taken" }) +
+        "\n",
+    );
+    await tick();
+    assert.equal(pi.notifyLog.length, notices + 1);
+    assert.ok(pi.notifyLog[notices].message.includes("NAME_TAKEN"));
+    assert.equal(listeners.length, 2);
+    assert.equal(savedConnected(pi), false);
+  });
+});
+
 test("reload handoff bodies never reach notices, settings entries, or diagnostics", async () => {
   const carrier = new FakeCarrier();
   _setReloadCarrierForTest(carrier);
@@ -2542,6 +2735,8 @@ test("reload fails closed when stopListener cannot stop the old listener (hung c
           name: "rx",
           label: null,
           connected: false,
+          sessionId: pi.ctx.sessionId,
+          sessionFile: pi.ctx.sessionFile,
         });
 
         // Matching reload start: no replacement listener (durable state cleared),
@@ -2581,6 +2776,28 @@ test("reload fails closed when stopListener cannot stop the old listener (hung c
     );
   } finally {
     _setReloadCarrierForTest(null);
+    _setStopTimeoutsForTest(null, null);
+  }
+});
+
+test("quitting fails closed when the listener cannot be stopped", async () => {
+  _setStopTimeoutsForTest(10, 10);
+  try {
+    await withEnv({}, async ({ pi, listeners }) => {
+      const listener = await connectRx(pi, listeners);
+      listener.hangOnKill = true;
+      await runHandler(pi, "session_shutdown", { reason: "quit" }, pi.ctx);
+      assert.equal(savedConnected(pi), false);
+
+      await runHandler(pi, "session_start", { reason: "startup" }, pi.ctx);
+      await tick();
+      assert.equal(listeners.length, 1);
+
+      // Let the finally's shutdown stop instantly instead of timing out again.
+      listener.hangOnKill = false;
+      listener.kill("SIGTERM");
+    });
+  } finally {
     _setStopTimeoutsForTest(null, null);
   }
 });

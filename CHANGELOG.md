@@ -7,7 +7,12 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
-No unreleased changes.
+- Reconnect a session under the same name when it is reopened after quitting Pi
+  or switching to another session. Sessions connected with an earlier version
+  need one manual `/inter-agent connect`.
+- Start a copied session (`/fork`, `/clone`, `--fork`, forked subagents)
+  disconnected, instead of trying to take the original's name.
+- Stay disconnected after quitting if the listener could not be stopped.
 
 ## 0.7.0 — 2026-12-30
 

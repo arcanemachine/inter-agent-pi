@@ -80,6 +80,7 @@ class FakeCtx {
   readonly sessionManager: {
     getBranch(): BranchEntry[];
     getSessionId(): string;
+    getSessionFile(): string | undefined;
   };
   readonly ui: {
     notify: (m: string, t?: string) => void;
@@ -98,6 +99,7 @@ class FakeCtx {
     this.sessionManager = {
       getBranch: () => branch,
       getSessionId: () => this.sessionId,
+      getSessionFile: () => undefined,
     };
     this.ui = {
       notify: (message, type = "info") => notifyLog.push({ message, type }),

@@ -684,6 +684,14 @@ interface ConnectionState {
   connected: boolean;
 }
 
+/** The saved state names the session it belongs to: a copied transcript carries
+ the original's state, which must not connect the copy. The file is part of it
+ because a byte-for-byte copy keeps the session ID. */
+interface SavedConnectionState extends ConnectionState {
+  sessionId: string;
+  sessionFile?: string;
+}
+
 interface ScriptResult {
   stdout: string;
   stderr: string;
@@ -849,19 +857,35 @@ function renderOutgoingToolResult(
   );
 }
 
+/** This session's own saved state; null when a copied transcript or an older
+ version left state that is not provably this session's. */
 function getConnectionState(ctx: ExtensionContext): ConnectionState | null {
   const branch = ctx.sessionManager.getBranch();
   for (let i = branch.length - 1; i >= 0; i--) {
     const entry = branch[i];
     if (entry.type === "custom" && entry.customType === "inter-agent-state") {
-      return entry.data as ConnectionState;
+      const { sessionId, sessionFile, ...state } =
+        entry.data as SavedConnectionState;
+      return sessionId === ctx.sessionManager.getSessionId() &&
+        sessionFile === ctx.sessionManager.getSessionFile()
+        ? state
+        : null;
     }
   }
   return null;
 }
 
-function persistState(pi: ExtensionAPI, state: ConnectionState) {
-  pi.appendEntry("inter-agent-state", state);
+function persistState(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  state: ConnectionState,
+) {
+  const saved: SavedConnectionState = {
+    ...state,
+    sessionId: ctx.sessionManager.getSessionId(),
+    sessionFile: ctx.sessionManager.getSessionFile(),
+  };
+  pi.appendEntry("inter-agent-state", saved);
 }
 
 function notify(
@@ -1643,7 +1667,7 @@ async function startListener(
           const state: ConnectionState = { name, label, connected: true };
           listenerReady = true;
           currentConnection = state;
-          persistState(pi, state);
+          persistState(pi, ctx, state);
           updateStatus(ctx, state);
           // The listener re-emits `welcome` after every reconnect once the
           // private bridge is ready, so queued control responses flush here.
@@ -1672,7 +1696,7 @@ async function startListener(
           void stopListener(pi, ctx, { expected: true });
           const state = getConnectionState(ctx);
           if (state) {
-            persistState(pi, { ...state, connected: false });
+            persistState(pi, ctx, { ...state, connected: false });
             updateStatus(ctx, { ...state, connected: false });
           }
           continue;
@@ -1775,7 +1799,7 @@ async function startListener(
     // stops (disconnect or reload) own the durable-state transition themselves
     // via stopListener, so the exit handler must not overwrite it.
     if (state) {
-      persistState(pi, { ...state, connected: false });
+      persistState(pi, ctx, { ...state, connected: false });
       updateStatus(ctx, { ...state, connected: false });
     }
     if (code !== 0 && code !== null) {
@@ -1823,9 +1847,9 @@ async function stopListener(
   ctx?: ExtensionContext,
   options: {
     expected?: boolean;
-    /** Preserve the durable connected routing state in the transcript (used by
-     a same-process `/reload` so the matching `session_start` reconnects the
-     same identity once). Explicit disconnect and other shutdowns stay cleared. */
+    /** Preserve the durable connected routing state in the transcript (used when
+     the session ends, so the same session reconnects once when it starts
+     again). An explicit disconnect clears it. */
     preserveDurableConnected?: boolean;
   } = {},
 ): Promise<boolean> {
@@ -1836,7 +1860,7 @@ async function stopListener(
     if (!state) return;
     const connected =
       options.preserveDurableConnected === true ? state.connected : false;
-    persistState(pi, { ...state, connected });
+    persistState(pi, ctx, { ...state, connected });
     updateStatus(ctx, { ...state, connected });
   };
   if (!proc) {
@@ -2424,7 +2448,7 @@ export default function (pi: ExtensionAPI) {
       if (!ready) {
         const state = getConnectionState(ctx);
         if (state) {
-          persistState(pi, { ...state, connected: false });
+          persistState(pi, ctx, { ...state, connected: false });
           updateStatus(ctx, { ...state, connected: false });
         }
         return;
@@ -2446,7 +2470,7 @@ export default function (pi: ExtensionAPI) {
     if (state?.connected) {
       const ready = await ensureServerAvailable(currentScripts());
       if (!ready) {
-        persistState(pi, { ...state, connected: false });
+        persistState(pi, ctx, { ...state, connected: false });
         updateStatus(ctx, { ...state, connected: false });
         return;
       }
@@ -2471,13 +2495,12 @@ export default function (pi: ExtensionAPI) {
     const targetCtx = currentCtx ?? ctx;
     let stopped = true;
     if (targetCtx) {
-      // For a same-process `/reload`, stop the listener while preserving the
-      // durable connected routing state so the matching `session_start`
-      // reconnects the same identity once through the existing branch. Every
-      // other shutdown reason clears connected state as before.
+      // Stop the listener while preserving the durable connected routing state,
+      // so `session_start` reconnects this session once when it is reloaded or
+      // reopened. Copies of the session do not match the saved identity.
       stopped = await stopListener(pi, targetCtx, {
         expected: true,
-        preserveDurableConnected: reload,
+        preserveDurableConnected: true,
       });
     } else {
       await stopListener();
@@ -2485,28 +2508,22 @@ export default function (pi: ExtensionAPI) {
     // After the listener has stopped accepting arrivals and before the old
     // runtime mailbox clears, export unread state for a same-process reload
     // only. Any other shutdown reason clears the pending handoff. A failed or
-    // incomplete reload stop must fail closed: do not export any body handoff,
-    // drop the pending carrier, and clear durable connected state so the
-    // matching `session_start` cannot start a replacement listener while the
-    // old listener process may still be alive.
-    if (reload && ctx) {
-      resolveReloadCarrier().reset();
-      if (!stopped) {
-        // The old listener may still be running; fail closed and leave no
-        // durable reconnect path so no replacement listener is created.
-        const state = getConnectionState(ctx);
-        if (state) {
-          persistState(pi, { ...state, connected: false });
-          updateStatus(ctx, { ...state, connected: false });
-        }
-      } else {
-        mailbox.exportReloadHandoff(
-          ctx.sessionManager.getSessionId(),
-          resolveReloadCarrier(),
-        );
+    // incomplete stop must fail closed: do not export any body handoff, drop
+    // the pending carrier, and clear durable connected state so a later
+    // `session_start` cannot start a replacement listener while the old
+    // listener process may still be alive.
+    resolveReloadCarrier().reset();
+    if (!stopped && ctx) {
+      const state = getConnectionState(ctx);
+      if (state) {
+        persistState(pi, ctx, { ...state, connected: false });
+        updateStatus(ctx, { ...state, connected: false });
       }
-    } else {
-      resolveReloadCarrier().reset();
+    } else if (reload && ctx) {
+      mailbox.exportReloadHandoff(
+        ctx.sessionManager.getSessionId(),
+        resolveReloadCarrier(),
+      );
     }
     mailbox.shutdown();
     currentCtx = null;
