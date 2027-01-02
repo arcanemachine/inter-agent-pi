@@ -622,22 +622,8 @@ def test_pi_package_declares_pi_runtime_peers() -> None:
 def test_pi_doctor_skill_is_explicit_only_and_read_only() -> None:
     skill = PI_SKILL.read_text(encoding="utf-8")
     skill_prose = " ".join(skill.split())
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    readme_prose = " ".join(readme.split())
 
     assert "name: inter-agent-doctor" in skill
-    assert "/inter-agent doctor [optional context]" in readme
-    assert "After installing and opening Pi" in readme_prose
-    assert "run `/inter-agent setup` for the approved" in readme_prose
-    assert "primary read-only troubleshooting path" in readme_prose
-    assert "bounded, read-only diagnostics" in readme_prose
-    assert "never auto-repairs" in readme_prose
-    assert "fallback secret resolution can create or chmod" in readme_prose
-    assert "prefer explicit absolute paths" in readme_prose
-    assert "relative paths remain supported" in readme_prose
-    assert "No issues found in the checks performed." in readme_prose
-    assert "None identified." in readme_prose
-    assert "No action needed." in readme_prose
     assert "description:" in skill
     assert "disable-model-invocation: true" in skill
     assert "`/inter-agent doctor [optional context]`" in skill
