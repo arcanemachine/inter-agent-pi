@@ -9,6 +9,14 @@ the split-generation source extracted from the coordinated monorepo
 
 No unreleased changes.
 
+## 0.7.3 — 2027-01-02
+
+- Shorter messages: the question before `/inter-agent setup`, the hint after an
+  error, and what to do when the session is not connected.
+- Commands point to `/inter-agent setup`, not to the doctor, when the helper is
+  not installed.
+- A failed setup shows pip's own error instead of only its exit code.
+
 ## 0.7.2 — 2027-01-02
 
 - Ignore the `interAgent` settings of projects you have not trusted. They can
