@@ -909,7 +909,7 @@ export class ControlController {
           type: "text",
           text: response.error
             ? this.responseError(response)
-            : `Control request ${entry.request.id} settled`,
+            : `Control request ${entry.request.id} settled${response.command === "state" ? `: ${JSON.stringify(response.data)}` : ""}`,
         },
       ],
       details: {

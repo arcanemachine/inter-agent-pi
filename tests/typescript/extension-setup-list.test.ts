@@ -14,6 +14,9 @@ import { delimiter, join } from "node:path";
 
 import ext, { _setSpawnForTest } from "../../src/index.js";
 
+// The tests have their own home folder, with the settings in it.
+delete process.env.PI_CODING_AGENT_DIR;
+
 interface UserMessage {
   text: string;
   options: { expandPromptTemplates?: boolean; deliverAs?: string };
@@ -29,6 +32,8 @@ type FakeProcess = EventEmitter & {
 };
 
 class FakeCtx {
+  trusted = true;
+  isProjectTrusted = () => this.trusted;
   readonly sessionManager = {
     getBranch: () => [],
     getSessionId: () => "setup-list-session",
@@ -204,6 +209,7 @@ function fakeProcess(
   home: string,
   options: {
     verboseVersion?: boolean;
+    version?: string;
     kills?: number[];
     pending?: Promise<void>;
     exitCode?: number;
@@ -227,7 +233,7 @@ function fakeProcess(
         ? [normalizedArgs[0], normalizedArgs[1], ...normalizedArgs.slice(3)]
         : normalizedArgs;
     if (commandArgs[0] === "--version") {
-      const version = `Python 3.12.8\n${options.verboseVersion ? "x".repeat(20_000) : ""}`;
+      const version = `Python ${options.version ?? "3.12.8"}\n${options.verboseVersion ? "x".repeat(20_000) : ""}`;
       proc.stdout.emit("data", Buffer.from(version));
     }
     if (normalizedArgs[0] === "-m" && normalizedArgs[1] === "venv") {
@@ -613,7 +619,7 @@ test("approved setup repairs a healthy environment when its pip check fails", as
   }
 });
 
-test("setup refuses a managed path through a symlinked parent", async () => {
+test("setup refuses a folder that is not a Python environment", async () => {
   const home = mkdtempSync(join(tmpdir(), "ia-setup-symlink-home-"));
   const outside = mkdtempSync(join(tmpdir(), "ia-setup-symlink-outside-"));
   const cwd = mkdtempSync(join(tmpdir(), "ia-setup-symlink-cwd-"));
@@ -635,6 +641,52 @@ test("setup refuses a managed path through a symlinked parent", async () => {
       const failure = pi.ctx.notifications[pi.ctx.notifications.length - 1];
       assert.match(failure?.message ?? "", /no files were changed/);
       assert.match(failure?.message ?? "", /\/inter-agent doctor/);
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("setup refuses Python 3.10", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ia-setup-old-python-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "ia-setup-old-python-cwd-"));
+  const calls: { command: string; args: string[] }[] = [];
+  try {
+    _setSpawnForTest(((commandName: string, args: string[]) =>
+      fakeProcess(commandName, args, calls, home, {
+        version: "3.10.14",
+      })) as never);
+    await withExtension(home, cwd, async (pi) => {
+      pi.ctx.mode = "tui";
+      pi.ctx.confirmResult = true;
+      await command(pi).handler("setup", pi.ctx);
+      const last = pi.ctx.notifications[pi.ctx.notifications.length - 1];
+      assert.match(last?.message ?? "", /Python 3\.11 or newer is required/);
+      assert.ok(!calls.some((call) => call.args.includes("venv")));
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("setup works when ~/.pi is a link to another place", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ia-setup-link-home-"));
+  const outside = mkdtempSync(join(tmpdir(), "ia-setup-link-outside-"));
+  const cwd = mkdtempSync(join(tmpdir(), "ia-setup-link-cwd-"));
+  const calls: { command: string; args: string[] }[] = [];
+  try {
+    symlinkSync(outside, join(home, ".pi"), "dir");
+    _setSpawnForTest(((commandName: string, args: string[]) =>
+      fakeProcess(commandName, args, calls, home)) as never);
+    await withExtension(home, cwd, async (pi) => {
+      pi.ctx.mode = "tui";
+      pi.ctx.confirmResult = true;
+      await command(pi).handler("setup", pi.ctx);
+      const last = pi.ctx.notifications[pi.ctx.notifications.length - 1];
+      assert.match(last?.message ?? "", /managed helper environment ready/);
     });
   } finally {
     rmSync(home, { recursive: true, force: true });

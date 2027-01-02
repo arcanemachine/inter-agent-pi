@@ -309,6 +309,23 @@ test("controller returns pre-accept rejection and explicit unknown-outcome timeo
   );
   assert.match(rejected.content[0].text, /busy/);
 
+  host.onSubmit = (payload) => {
+    controller.handleResponse(
+      {
+        kind: "response",
+        id: payload.id,
+        command: payload.command,
+        phase: "settled",
+        sequence: 0,
+        data: { lifecycle: "idle" },
+        error: null,
+      },
+      "worker-a",
+    );
+  };
+  const state = await controller.execute("worker-a", "state", undefined, "s-1");
+  assert.match(state.content[0].text, /settled: \{"lifecycle":"idle"\}/);
+
   const timeoutHost = new ControllerHost();
   const timeoutController = new ControlController(timeoutHost);
   const timed = timeoutController.execute(

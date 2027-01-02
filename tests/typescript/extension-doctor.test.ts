@@ -13,6 +13,9 @@ import { join } from "node:path";
 
 import ext, { _setSpawnForTest } from "../../src/index.js";
 
+// The tests have their own home folder, with the settings in it.
+delete process.env.PI_CODING_AGENT_DIR;
+
 interface UserMessage {
   text: string;
   options: { expandPromptTemplates?: boolean; deliverAs?: string };
@@ -21,6 +24,8 @@ interface UserMessage {
 type Handler = (...args: unknown[]) => unknown;
 
 class FakeCtx {
+  trusted = true;
+  isProjectTrusted = () => this.trusted;
   readonly sessionManager = {
     getBranch: () => this.branch,
     getSessionId: () => "doctor-session",

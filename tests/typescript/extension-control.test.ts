@@ -17,6 +17,9 @@ import ext, {
   _setReloadCarrierForTest,
 } from "../../src/index.js";
 
+// The tests have their own home folder, with the settings in it.
+delete process.env.PI_CODING_AGENT_DIR;
+
 // ── Fake Pi runtime ─────────────────────────────────────────────────────────
 
 type Handler = (...args: unknown[]) => unknown;
@@ -77,6 +80,8 @@ class FakeChildProcess extends EventEmitter {
 }
 
 class FakeCtx {
+  trusted = true;
+  isProjectTrusted = () => this.trusted;
   readonly sessionManager: {
     getBranch(): BranchEntry[];
     getSessionId(): string;

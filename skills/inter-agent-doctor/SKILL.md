@@ -50,7 +50,10 @@ useful).
    summaries: `INTER_AGENT_PI_HELPER`, `INTER_AGENT_SECRET`,
    `INTER_AGENT_HOST`, `INTER_AGENT_PORT`, `INTER_AGENT_TLS`,
    `INTER_AGENT_TLS_CERT`, `INTER_AGENT_TLS_KEY`, `INTER_AGENT_DATA_DIR`, and
-   the `interAgent` settings source including `interAgent.secret`. Report
+   the `interAgent` settings source including `interAgent.secret`. Global
+   settings are in `$PI_CODING_AGENT_DIR/settings.json` if that is set, else in
+   `~/.pi/agent/settings.json`. `<project>/.pi/settings.json` counts only if
+   the user trusts the project. Report
    whether values are set and their source, not secret values or full file
    contents.
 3. **Helper resolution:** Inspect the wrapper and its actual precedence with

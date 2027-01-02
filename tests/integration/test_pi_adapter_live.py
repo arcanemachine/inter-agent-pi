@@ -597,6 +597,7 @@ const fakeCtx = {
   sessionManager: {
     getBranch: () => contextEntries,
   },
+  isProjectTrusted: () => true,
   ui: {
     notify: (body, type = "info") => {
       notifications.push({ body, type });

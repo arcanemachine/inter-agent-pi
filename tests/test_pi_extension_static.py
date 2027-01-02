@@ -774,7 +774,6 @@ def test_pi_extension_queues_direct_broadcast_channel_bodies_by_default() -> Non
         MAILBOX_SOURCE.read_text(encoding="utf-8")
     )
     assert "mailboxController?.deliverInbound(" in content
-    assert "const initialMode = effectiveDeliveryMode(" in content
     # Immediate delivery is opt-in; the default is metadata-only queueing.
     assert 'mailboxController?.getDeliveryMode() ?? "queued"' in content
 
@@ -869,11 +868,9 @@ def test_pi_extension_supports_mailbox_configuration_keys() -> None:
 
     assert "deliveryMode?: string;" in content
     assert "mailboxNoticeDebounceMs?: number;" in content
-    assert "initialMode = effectiveDeliveryMode(config.deliveryMode)" in content
-    assert "initialDebounce = effectiveDebounceMs(config.mailboxNoticeDebounceMs)" in content
+    assert "effectiveDeliveryMode(config.deliveryMode)" in content
+    assert "effectiveDebounceMs(config.mailboxNoticeDebounceMs)" in content
     # Invalid configured keys warn exactly once after UI context exists.
-    assert "modeConfiguredInvalid" in content
-    assert "debounceConfiguredInvalid" in content
     assert "warnedInvalidMode" in content
     assert "warnedInvalidDebounce" in content
 

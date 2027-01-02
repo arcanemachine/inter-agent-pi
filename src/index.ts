@@ -71,17 +71,9 @@ import {
   existsSync,
   lstatSync,
   readFileSync,
-  realpathSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import {
-  delimiter,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-} from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 
 import {
   MAILBOX_MAX_UNREAD,
@@ -261,8 +253,16 @@ function mergeConfig(
   };
 }
 
+// Project settings can choose which programs run, so they count only in a
+// project that the user trusts. Known once the session starts.
+let projectTrusted = false;
+
 function loadConfig(): InterAgentConfig {
-  const globalSettingsPath = join(homedir(), ".pi", "agent", "settings.json");
+  const agentDir = process.env.PI_CODING_AGENT_DIR;
+  const globalSettingsPath = join(
+    agentDir ? expandHome(agentDir) : join(homedir(), ".pi", "agent"),
+    "settings.json",
+  );
   const projectSettingsPath = join(process.cwd(), ".pi", "settings.json");
 
   let config: InterAgentConfig = {};
@@ -282,7 +282,7 @@ function loadConfig(): InterAgentConfig {
   }
 
   // Project settings override global
-  if (existsSync(projectSettingsPath)) {
+  if (projectTrusted && existsSync(projectSettingsPath)) {
     try {
       const parsed: Settings = JSON.parse(
         readFileSync(projectSettingsPath, "utf-8"),
@@ -369,45 +369,8 @@ type ManagedRuntimeState =
   | { kind: "unsafe"; reason: string };
 type SafeManagedRuntimeState = Exclude<ManagedRuntimeState, { kind: "unsafe" }>;
 
-function pathIsWithinHome(target: string): boolean {
-  const home = resolve(homedir());
-  if (target === resolve("/") || target === home) return false;
-  const relativeTarget = relative(home, target);
-  if (
-    !relativeTarget ||
-    relativeTarget.startsWith(`..${delimiter}`) ||
-    relativeTarget === ".."
-  ) {
-    return false;
-  }
-
-  let existing = target;
-  while (!existsSync(existing)) {
-    const parent = dirname(existing);
-    if (parent === existing) return false;
-    existing = parent;
-  }
-  try {
-    const realHome = realpathSync(home);
-    const realExisting = realpathSync(existing);
-    const realRelative = relative(realHome, realExisting);
-    return (
-      realRelative === "" ||
-      (realRelative !== ".." &&
-        !realRelative.startsWith(`..${delimiter}`) &&
-        !isAbsolute(realRelative))
-    );
-  } catch {
-    return false;
-  }
-}
-
 function classifyManagedRuntime(): ManagedRuntimeState {
   const target = resolve(managedRuntimeVenv());
-  if (!pathIsWithinHome(target)) {
-    return { kind: "unsafe", reason: "managed environment path is unsafe" };
-  }
-
   let targetStat;
   try {
     targetStat = lstatSync(target);
@@ -1180,9 +1143,9 @@ function setupVersionFailure(output: string): string | null {
   if (!match) return "selected Python did not report a usable version";
   const major = Number(match[1]);
   const minor = Number(match[2]);
-  return major > 3 || (major === 3 && minor >= 10)
+  return major > 3 || (major === 3 && minor >= 11)
     ? null
-    : "Python 3.10 or newer is required";
+    : "Python 3.11 or newer is required";
 }
 
 type SetupProgress = (message: string) => void;
@@ -2020,7 +1983,8 @@ function filterInterAgentContext(
 // ── Extension Export ────────────────────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
-  const config = loadConfig();
+  projectTrusted = false;
+  let config: InterAgentConfig = {}; // loaded at session_start
   const currentScripts = () => getScripts(config);
 
   // ── Pi control V1 engine ────────────────────────────────────────────────
@@ -2188,14 +2152,6 @@ export default function (pi: ExtensionAPI) {
   );
 
   // ── Mailbox state and delivery ───────────────────────────────
-  const initialMode = effectiveDeliveryMode(config.deliveryMode);
-  const initialDebounce = effectiveDebounceMs(config.mailboxNoticeDebounceMs);
-  const modeConfiguredInvalid =
-    config.deliveryMode !== undefined &&
-    !isValidDeliveryMode(config.deliveryMode);
-  const debounceConfiguredInvalid =
-    config.mailboxNoticeDebounceMs !== undefined &&
-    !isValidDebounceMs(config.mailboxNoticeDebounceMs);
   let warnedInvalidMode = false;
   let warnedInvalidDebounce = false;
 
@@ -2213,8 +2169,8 @@ export default function (pi: ExtensionAPI) {
         return () => clearTimeout(handle);
       },
     },
-    initialMode,
-    initialDebounce,
+    effectiveDeliveryMode(undefined),
+    effectiveDebounceMs(undefined),
   );
   mailboxController = mailbox;
   let compactionSettleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2380,6 +2336,10 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", async (event, ctx) => {
     currentCtx = ctx;
+    projectTrusted = ctx.isProjectTrusted();
+    config = loadConfig();
+    mailbox.setDeliveryMode(effectiveDeliveryMode(config.deliveryMode));
+    mailbox.setDebounceMs(effectiveDebounceMs(config.mailboxNoticeDebounceMs));
 
     // Re-apply the single comma-separated control allowlist flag on every
     // session start. An absent flag disables control; an explicitly present
@@ -2410,7 +2370,11 @@ export default function (pi: ExtensionAPI) {
     }
 
     // Warn exactly once per invalid configured key once UI context exists.
-    if (modeConfiguredInvalid && !warnedInvalidMode) {
+    if (
+      config.deliveryMode !== undefined &&
+      !isValidDeliveryMode(config.deliveryMode) &&
+      !warnedInvalidMode
+    ) {
       warnedInvalidMode = true;
       notify(
         "[inter-agent] config",
@@ -2418,7 +2382,11 @@ export default function (pi: ExtensionAPI) {
         "warning",
       );
     }
-    if (debounceConfiguredInvalid && !warnedInvalidDebounce) {
+    if (
+      config.mailboxNoticeDebounceMs !== undefined &&
+      !isValidDebounceMs(config.mailboxNoticeDebounceMs) &&
+      !warnedInvalidDebounce
+    ) {
       warnedInvalidDebounce = true;
       notify(
         "[inter-agent] config",
@@ -2777,17 +2745,11 @@ export default function (pi: ExtensionAPI) {
     // target_disconnected and clear tracking before the replacement.
     controlController?.onSessionShutdown("target_disconnected");
     controlEngine?.onExplicitDisconnect();
-    const started = await startListener(pi, ctx, config, parsed.name, label, {
+    // It reports a failure itself.
+    await startListener(pi, ctx, config, parsed.name, label, {
       notifyOnReady: true,
       failureNotifier: notifyCommandFailure,
     });
-    if (!started) {
-      notifyCommandFailure(
-        "[inter-agent] rename failed",
-        "previous listener did not terminate",
-      );
-      return;
-    }
   }
 
   async function handleSend(args: string, _ctx: ExtensionContext) {

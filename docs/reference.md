@@ -80,7 +80,7 @@ For hosting multiple visible Pi workers in tmux alongside remote control, see [`
 
 ## Configuration
 
-Settings live under `"interAgent"` in `~/.pi/agent/settings.json` (global) and `<project>/.pi/settings.json` (project, overriding matching global keys). Run `/reload` or restart Pi after editing.
+Settings live under `"interAgent"` in `~/.pi/agent/settings.json` (global, or in the folder that `PI_CODING_AGENT_DIR` names) and `<project>/.pi/settings.json` (project, overriding matching global keys, and only if you trust the project). Run `/reload` or restart Pi after editing.
 
 | Setting                   | Type                      | Default                               | Purpose                                                                                                                                                     |
 | ------------------------- | ------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

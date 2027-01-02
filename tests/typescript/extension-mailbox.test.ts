@@ -23,6 +23,9 @@ import {
   type ReloadHandoffCarrier,
 } from "../../src/mailbox.js";
 
+// The tests have their own home folder, with the settings in it.
+delete process.env.PI_CODING_AGENT_DIR;
+
 // ── Fake Pi runtime ─────────────────────────────────────────────────────────
 
 type Handler = (...args: unknown[]) => unknown;
@@ -89,6 +92,8 @@ class FakeChildProcess extends EventEmitter {
 }
 
 class FakeCtx {
+  trusted = true;
+  isProjectTrusted = () => this.trusted;
   readonly sessionManager: {
     getBranch(): BranchEntry[];
     getSessionId(): string;
@@ -784,6 +789,75 @@ test("projectPaths selects the first valid configured helper", async () => {
       );
     },
   );
+});
+
+test("settings of an untrusted project are ignored", async () => {
+  await withEnv(
+    { global: { host: "global-host" }, project: { host: "project-host" } },
+    async ({ pi, listeners }) => {
+      const helper = join(process.cwd(), ".venv", "bin");
+      process.env.INTER_AGENT_PI_HELPER = join(helper, "inter-agent-pi");
+      for (const [trusted, host] of [
+        [true, "project-host"],
+        [false, "global-host"],
+      ] as const) {
+        pi.ctx.trusted = trusted;
+        await runHandler(pi, "session_start", {}, pi.ctx);
+        await interAgentCommand(pi).handler("connect rx", pi.ctx);
+        const env = listeners[listeners.length - 1].spawnEnv as Record<
+          string,
+          string | undefined
+        >;
+        assert.equal(env.INTER_AGENT_HOST, host);
+      }
+    },
+  );
+});
+
+test("PI_CODING_AGENT_DIR moves the global settings", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "ia-agent-"));
+  const before = process.env.PI_CODING_AGENT_DIR;
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ interAgent: { host: "moved-host" } }),
+  );
+  try {
+    await withEnv(
+      { global: { host: "old-host" } },
+      async ({ pi, listeners }) => {
+        process.env.PI_CODING_AGENT_DIR = agentDir;
+        await runHandler(pi, "session_start", {}, pi.ctx);
+        await interAgentCommand(pi).handler("connect rx", pi.ctx);
+        const env = listeners[0].spawnEnv as Record<string, string | undefined>;
+        assert.equal(env.INTER_AGENT_HOST, "moved-host");
+      },
+    );
+  } finally {
+    if (before === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = before;
+    rmSync(agentDir, { recursive: true, force: true });
+  }
+});
+
+test("a failed rename names only the real reason", async () => {
+  await withEnv({}, async ({ pi, listeners }) => {
+    const cmd = interAgentCommand(pi);
+    await cmd.handler("connect rx", pi.ctx);
+    listeners[0].emitStdout(
+      JSON.stringify({ op: "welcome", assigned_name: "rx" }) + "\n",
+    );
+    listeners[0].hangOnKill = true;
+    _setStopTimeoutsForTest(10, 10);
+    try {
+      await cmd.handler("rename ry", pi.ctx);
+    } finally {
+      _setStopTimeoutsForTest(null, null);
+      listeners[0].hangOnKill = false;
+    }
+    const errors = pi.notifyLog.filter((entry) => entry.type === "error");
+    assert.equal(errors.length, 1);
+    assert.match(errors[0].message, /cannot start a new listener/);
+  });
 });
 
 test("projectPaths skips invalid candidates and selects the first valid later candidate", async () => {

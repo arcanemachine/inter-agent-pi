@@ -7,7 +7,13 @@ the split-generation source extracted from the coordinated monorepo
 
 ## Unreleased
 
-No unreleased changes.
+- Ignore the `interAgent` settings of projects you have not trusted. They can
+  choose which programs run.
+- Read the global settings from `PI_CODING_AGENT_DIR` if it is set.
+- Show the state in the result of `control <target> state`, not only that the
+  request settled.
+- `rename` no longer blames the previous listener when something else failed.
+- Require Python 3.11. Setup accepted 3.10, but connecting then failed.
 
 ## 0.7.1 — 2026-12-31
 
