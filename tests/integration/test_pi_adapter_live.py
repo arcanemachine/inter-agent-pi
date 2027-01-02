@@ -747,8 +747,7 @@ async def test_pi_extension_list_command_rejects_malformed_helper_response(
         {
             "body": (
                 "[inter-agent] list failed: invalid response. Run /inter-agent doctor "
-                "for bounded diagnostics and check the Pi extension README.md for "
-                "setup guidance."
+                "to find the cause."
             ),
             "type": "error",
         }

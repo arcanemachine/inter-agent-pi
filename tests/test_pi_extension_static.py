@@ -568,7 +568,6 @@ def test_pi_extension_reports_runtime_setup_guidance() -> None:
     """
     content = PI_EXTENSION.read_text(encoding="utf-8")
 
-    assert 'const RUNTIME_SETUP_DOCS = "README.md"' in content
     assert "const helper = process.env.INTER_AGENT_PI_HELPER;" in content
     assert "config.projectPathsExplicit" in content
     assert "missingConfiguredProjectPathsMessage(projectPaths)" in content
@@ -583,7 +582,7 @@ def test_pi_package_declares_pi_runtime_peers() -> None:
     manifest = json.loads(PI_PACKAGE.read_text(encoding="utf-8"))
 
     assert manifest["name"] == "@arcanemachine/inter-agent-pi"
-    assert manifest["version"] == "0.7.2"
+    assert manifest["version"] == "0.7.3"
     assert manifest.get("private") is not True
     assert "pi-package" in manifest["keywords"]
     assert manifest["pi"]["extensions"] == ["./src/index.ts"]
@@ -1056,8 +1055,8 @@ def test_pi_setup_and_list_guidance_are_distinct() -> None:
 
     assert "PI_SETUP_FAILURE_HINT" in content
     assert "PI_DOCTOR_FAILURE_HINT" in content
-    assert '"Run /inter-agent setup to create or repair' in content
-    assert '"Run /inter-agent doctor for bounded diagnostics' in content
+    assert '"Run /inter-agent setup.' in content
+    assert '"Run /inter-agent doctor to find the cause' in content
     assert "formatListSessions" in content
     assert '.join("\\n")' in content
     assert 'lines.join(", ")' not in content

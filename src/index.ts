@@ -141,7 +141,6 @@ function managedRuntimeVenv(): string {
   return join(homedir(), ".pi", "agent", "inter-agent", "venv");
 }
 
-const RUNTIME_SETUP_DOCS = "README.md";
 const SETUP_PYTHON_ENV = "INTER_AGENT_PI_SETUP_PYTHON";
 const SETUP_SOURCE_ENV = "INTER_AGENT_PI_SETUP_SOURCE";
 const SETUP_HELPER_REQUIREMENT = "inter-agent-pi~=0.3.3";
@@ -425,16 +424,16 @@ function setupSource(): string {
 
 function setupSourceDescription(): string {
   return process.env[SETUP_SOURCE_ENV]?.trim()
-    ? `an explicit ${SETUP_SOURCE_ENV} override`
-    : SETUP_HELPER_REQUIREMENT;
+    ? `from ${SETUP_SOURCE_ENV}`
+    : `${SETUP_HELPER_REQUIREMENT.replace("~=", " ")} from PyPI`;
 }
 
 function setupOverrideWarning(config: InterAgentConfig): string | null {
   if (process.env.INTER_AGENT_PI_HELPER?.trim()) {
-    return "INTER_AGENT_PI_HELPER remains higher precedence, so the managed environment is inactive while that override is configured; run /inter-agent doctor if this is unintended";
+    return "Pi won't use it while INTER_AGENT_PI_HELPER is set";
   }
   if (config.projectPathsExplicit) {
-    return "configured interAgent.projectPaths remain higher precedence, so the managed environment is inactive while those paths are configured; run /inter-agent doctor if this is unintended";
+    return "Pi won't use it while interAgent.projectPaths is set";
   }
   return null;
 }
@@ -504,11 +503,11 @@ function pathScripts(): {
 
 function missingConfiguredProjectPathsMessage(paths: string[]): string {
   const binDirs = paths.map((path) => join(path, ".venv", "bin"));
-  return `inter-agent runtime was not found in configured projectPaths candidates: ${binDirs.join(", ")}. See ${RUNTIME_SETUP_DOCS}`;
+  return `inter-agent was not found in the configured projectPaths: ${binDirs.join(", ")}`;
 }
 
 function setupNeededMessage(): string {
-  return `inter-agent managed runtime is not installed. See ${RUNTIME_SETUP_DOCS}`;
+  return "inter-agent is not set up yet";
 }
 
 function getScripts(config: InterAgentConfig): InterAgentScripts {
@@ -519,7 +518,7 @@ function getScripts(config: InterAgentConfig): InterAgentScripts {
     if (!scriptsAvailable(scripts) || expanded !== scripts.pi) {
       return {
         ...scripts,
-        unavailableMessage: `inter-agent helper override is invalid at ${expanded}. See ${RUNTIME_SETUP_DOCS}`,
+        unavailableMessage: `INTER_AGENT_PI_HELPER is not a usable helper: ${expanded}`,
         unavailableRemedy: "doctor",
       };
     }
@@ -531,7 +530,7 @@ function getScripts(config: InterAgentConfig): InterAgentScripts {
     if (config.projectPathsError) {
       return {
         ...managedScripts,
-        unavailableMessage: `${config.projectPathsError}. See ${RUNTIME_SETUP_DOCS}`,
+        unavailableMessage: config.projectPathsError,
         unavailableRemedy: "doctor",
       };
     }
@@ -554,14 +553,14 @@ function getScripts(config: InterAgentConfig): InterAgentScripts {
   if (managedState.kind === "unsafe") {
     return {
       ...managedScripts,
-      unavailableMessage: `${managedState.reason}. See ${RUNTIME_SETUP_DOCS}`,
+      unavailableMessage: managedState.reason,
       unavailableRemedy: "doctor",
     };
   }
   if (managedState.kind === "broken") {
     return {
       ...managedScripts,
-      unavailableMessage: `${managedState.reason}. See ${RUNTIME_SETUP_DOCS}`,
+      unavailableMessage: managedState.reason,
       unavailableRemedy: "setup",
     };
   }
@@ -859,15 +858,15 @@ function notify(
   currentCtx?.ui.notify(truncate(`${title}: ${body}`, NOTIFY_MAX_LEN), type);
 }
 
-const PI_DOCTOR_FAILURE_HINT =
-  "Run /inter-agent doctor for bounded diagnostics and check the Pi extension README.md for setup guidance.";
-const PI_SETUP_FAILURE_HINT =
-  "Run /inter-agent setup to create or repair the managed helper environment.";
+const PI_DOCTOR_FAILURE_HINT = "Run /inter-agent doctor to find the cause.";
+const PI_SETUP_FAILURE_HINT = "Run /inter-agent setup.";
 
 function notifyCommandFailure(
   title: string,
   body: string,
-  remedy: FailureRemedy = "doctor",
+  remedy: FailureRemedy = /not set up yet|incomplete or unusable/.test(body)
+    ? "setup"
+    : "doctor",
 ): void {
   const separator = /[.!?]$/.test(body) ? "" : ".";
   const hint =
@@ -1102,7 +1101,8 @@ function setupProcessFailure(
   if (result.timedOut) return `${stage} timed out`;
   if (result.outputExceeded) return `${stage} produced too much output`;
   if (result.code === null) return `${stage} could not be started`;
-  return `${stage} failed (exit ${result.code})`;
+  const reason = result.stderr.match(/^ERROR: (.+)$/gm)?.pop();
+  return `${stage} failed: ${reason?.slice("ERROR: ".length) ?? `exit ${result.code}`}`;
 }
 
 function execPiScript(
@@ -2727,9 +2727,10 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!listenerReady || !currentConnection) {
-      notifyCommandFailure(
+      notify(
         "[inter-agent] rename failed",
-        "Not connected to the inter-agent bus. Use /inter-agent connect first.",
+        "Not connected. Run /inter-agent connect first.",
+        "error",
       );
       return;
     }
@@ -2764,9 +2765,10 @@ export default function (pi: ExtensionAPI) {
     }
     const [, to, text] = match;
     if (!listenerReady || !currentConnection) {
-      notifyCommandFailure(
+      notify(
         "[inter-agent] send failed",
-        "Not connected to the inter-agent bus. Use /inter-agent connect first.",
+        "Not connected. Run /inter-agent connect first.",
+        "error",
       );
       return;
     }
@@ -2796,9 +2798,10 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!listenerReady || !currentConnection) {
-      notifyCommandFailure(
+      notify(
         "[inter-agent] broadcast failed",
-        "Not connected to the inter-agent bus. Use /inter-agent connect first.",
+        "Not connected. Run /inter-agent connect first.",
+        "error",
       );
       return;
     }
@@ -2832,9 +2835,10 @@ export default function (pi: ExtensionAPI) {
     }
     const [, channel, text] = match;
     if (!listenerReady || !currentConnection) {
-      notifyCommandFailure(
+      notify(
         "[inter-agent] publish failed",
-        "Not connected to the inter-agent bus. Use /inter-agent connect first.",
+        "Not connected. Run /inter-agent connect first.",
+        "error",
       );
       return;
     }
@@ -2922,9 +2926,10 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!listenerReady || !currentConnection) {
-      notifyCommandFailure(
+      notify(
         "[inter-agent] subscribe failed",
-        "Not connected to the inter-agent bus. Use /inter-agent connect first.",
+        "Not connected. Run /inter-agent connect first.",
+        "error",
       );
       return;
     }
@@ -2957,9 +2962,10 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!listenerReady || !currentConnection) {
-      notifyCommandFailure(
+      notify(
         "[inter-agent] unsubscribe failed",
-        "Not connected to the inter-agent bus. Use /inter-agent connect first.",
+        "Not connected. Run /inter-agent connect first.",
+        "error",
       );
       return;
     }
@@ -3148,17 +3154,11 @@ export default function (pi: ExtensionAPI) {
     }
 
     const overrideWarning = setupOverrideWarning(config);
-    const action =
-      state.kind === "missing"
-        ? "create"
-        : state.kind === "broken"
-          ? "repair"
-          : "update";
     let approved = false;
     try {
       approved = await ctx.ui.confirm(
         "Inter-agent setup",
-        `This will ${action} the managed Python helper environment at ${managedRuntimeVenv()} and install ${setupSourceDescription()}. It may modify files and use the network. Endpoint, secret, Core, and mailbox state will not be changed.${overrideWarning ? ` ${overrideWarning}.` : ""} Continue?`,
+        `Download the Python helper (${setupSourceDescription()}) and install it in ${managedRuntimeVenv().replace(homedir(), "~")}?${overrideWarning ? ` ${overrideWarning}.` : ""}`,
       );
     } catch {
       notifyCommandFailure(
@@ -3211,7 +3211,7 @@ export default function (pi: ExtensionAPI) {
       }
       notify(
         "[inter-agent] setup",
-        `managed helper environment ready at ${managedRuntimeVenv()}.${overrideWarning ? ` ${overrideWarning}.` : ""}`,
+        `done.${overrideWarning ? ` ${overrideWarning}.` : ""}`,
         overrideWarning ? "warning" : "info",
       );
     } finally {
@@ -3292,7 +3292,7 @@ export default function (pi: ExtensionAPI) {
     if (!available) {
       notify(
         "[inter-agent] doctor failed",
-        "packaged inter-agent-doctor skill is unavailable; reload or reinstall the extension, then check the Pi extension README.md for package-loading guidance",
+        "its skill is missing. Run /reload, or reinstall the extension.",
         "error",
       );
       return;
@@ -3311,7 +3311,7 @@ export default function (pi: ExtensionAPI) {
     } catch {
       notify(
         "[inter-agent] doctor failed",
-        "could not submit the doctor skill; check the Pi extension README.md for package-loading guidance",
+        "could not start its skill. Run /reload and try again.",
         "error",
       );
     }

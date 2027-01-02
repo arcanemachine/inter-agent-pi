@@ -217,7 +217,7 @@ test("doctor queues a follow-up while the model is busy", async () => {
   });
 });
 
-test("operational command failures suggest doctor and README", async () => {
+test("a command that needs a connection says only how to connect", async () => {
   await withDoctorExtension(async (pi) => {
     await doctorCommand(pi).handler("send agent-b hello", pi.ctx);
 
@@ -226,9 +226,8 @@ test("operational command failures suggest doctor and README", async () => {
         entry.type === "error" && entry.message.includes("send failed"),
     );
     assert.ok(failure);
-    assert.match(failure.message, /Not connected to the inter-agent bus/);
-    assert.match(failure.message, /\/inter-agent doctor/);
-    assert.match(failure.message, /README\.md/);
+    assert.match(failure.message, /Not connected\. Run \/inter-agent connect/);
+    assert.doesNotMatch(failure.message, /\/inter-agent doctor/);
   });
 });
 
@@ -272,7 +271,7 @@ test("doctor submission failures do not suggest doctor recursively", async () =>
         entry.type === "error" && entry.message.includes("doctor failed"),
     );
     assert.ok(failure);
-    assert.match(failure.message, /README\.md/);
+    assert.match(failure.message, /\/reload/);
     assert.doesNotMatch(failure.message, /\/inter-agent doctor/);
   });
 });
@@ -305,7 +304,6 @@ test("long command failures retain the doctor hint within the notification bound
     assert.ok(failure);
     assert.ok(failure.message.length <= 1000);
     assert.match(failure.message, /\/inter-agent doctor/);
-    assert.match(failure.message, /README\.md/);
   });
 });
 
@@ -328,7 +326,7 @@ test("doctor checks command availability and fails boundedly when missing", asyn
     );
     assert.ok(failure);
     assert.ok(failure.message.length < 200);
-    assert.match(failure.message, /README\.md/);
+    assert.match(failure.message, /\/reload/);
     assert.doesNotMatch(failure.message, /\/inter-agent doctor/);
   });
 });

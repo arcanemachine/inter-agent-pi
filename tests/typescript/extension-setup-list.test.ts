@@ -210,6 +210,7 @@ function fakeProcess(
   options: {
     verboseVersion?: boolean;
     version?: string;
+    pipError?: string;
     kills?: number[];
     pending?: Promise<void>;
     exitCode?: number;
@@ -251,6 +252,11 @@ function fakeProcess(
       commandArgs[1] === "pip" &&
       commandArgs[2] === "install"
     ) {
+      if (options.pipError) {
+        proc.stderr.emit("data", Buffer.from(options.pipError));
+        proc.emit("close", 1);
+        return;
+      }
       createHelperScripts(home);
     }
     if (options.pending) await options.pending;
@@ -338,7 +344,10 @@ test("approved setup uses compatible pip source and verifies helpers", async () 
     await withExtension(home, cwd, async (pi) => {
       pi.ctx.confirmResult = true;
       await command(pi).handler("setup", pi.ctx);
-      assert.match(pi.ctx.confirmations[0] ?? "", /inter-agent-pi~=0\.3\.3/);
+      assert.match(
+        pi.ctx.confirmations[0] ?? "",
+        /inter-agent-pi 0\.3\.3 from PyPI/,
+      );
       assert.deepEqual(
         calls.map((call) => call.args),
         [
@@ -365,7 +374,7 @@ test("approved setup uses compatible pip source and verifies helpers", async () 
       );
       assert.match(
         pi.ctx.notifications[pi.ctx.notifications.length - 1]?.message ?? "",
-        /managed helper environment ready/,
+        /setup: done\./,
       );
       assert.deepEqual(pi.ctx.widgetSetCalls, []);
     });
@@ -649,6 +658,51 @@ test("setup refuses a folder that is not a Python environment", async () => {
   }
 });
 
+test("a failed download names pip's reason", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ia-setup-pip-error-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "ia-setup-pip-error-cwd-"));
+  try {
+    _setSpawnForTest(((commandName: string, args: string[]) =>
+      fakeProcess(commandName, args, [], home, {
+        pipError:
+          "ERROR: Could not find a version\nERROR: No matching distribution\n\n[notice] A new release of pip\n",
+      })) as never);
+    await withExtension(home, cwd, async (pi) => {
+      pi.ctx.confirmResult = true;
+      await command(pi).handler("setup", pi.ctx);
+      const last = pi.ctx.notifications[pi.ctx.notifications.length - 1];
+      assert.match(
+        last?.message ?? "",
+        /helper installation failed: No matching distribution\. Run/,
+      );
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("without the helper, a command points to setup", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ia-setup-hint-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "ia-setup-hint-cwd-"));
+  const oldHelper = process.env.INTER_AGENT_PI_HELPER;
+  delete process.env.INTER_AGENT_PI_HELPER;
+  try {
+    await withExtension(home, cwd, async (pi) => {
+      await command(pi).handler("list", pi.ctx);
+      const last = pi.ctx.notifications[pi.ctx.notifications.length - 1];
+      assert.match(
+        last?.message ?? "",
+        /not set up yet\. Run \/inter-agent setup\.$/,
+      );
+    });
+  } finally {
+    if (oldHelper !== undefined) process.env.INTER_AGENT_PI_HELPER = oldHelper;
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("setup refuses Python 3.10", async () => {
   const home = mkdtempSync(join(tmpdir(), "ia-setup-old-python-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "ia-setup-old-python-cwd-"));
@@ -686,7 +740,7 @@ test("setup works when ~/.pi is a link to another place", async () => {
       pi.ctx.confirmResult = true;
       await command(pi).handler("setup", pi.ctx);
       const last = pi.ctx.notifications[pi.ctx.notifications.length - 1];
-      assert.match(last?.message ?? "", /managed helper environment ready/);
+      assert.match(last?.message ?? "", /setup: done\./);
     });
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -749,7 +803,7 @@ test("setup retains doctor guidance for a higher-precedence helper override", as
       await command(pi).handler("setup", pi.ctx);
       assert.match(pi.ctx.confirmations[0] ?? "", /INTER_AGENT_PI_HELPER/);
       const result = pi.ctx.notifications[pi.ctx.notifications.length - 1];
-      assert.match(result?.message ?? "", /\/inter-agent doctor/);
+      assert.match(result?.message ?? "", /while INTER_AGENT_PI_HELPER is set/);
       assert.equal(result?.type, "warning");
     });
   } finally {
@@ -777,7 +831,7 @@ test("verbose setup output is discarded without killing a valid process", async 
       assert.equal(kills.length, 0);
       assert.match(
         pi.ctx.notifications[pi.ctx.notifications.length - 1]?.message ?? "",
-        /managed helper environment ready/,
+        /setup: done\./,
       );
     });
   } finally {

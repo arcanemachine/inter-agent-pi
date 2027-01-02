@@ -1009,7 +1009,7 @@ test("well-formed projectPaths with no valid candidate fail closed", async () =>
       await cmd.handler("connect rx", pi.ctx);
       assert.equal(listeners.length, 0);
       const failure = pi.notifyLog.find((entry) =>
-        entry.message.includes("configured projectPaths candidates"),
+        entry.message.includes("not found in the configured projectPaths"),
       );
       assert.ok(failure);
       assert.ok(failure.message.includes("missing-a/.venv/bin"));
