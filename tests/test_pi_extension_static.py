@@ -609,6 +609,7 @@ def test_pi_package_declares_pi_runtime_peers() -> None:
         "src/control.ts",
         "src/mailbox.ts",
         "README.md",
+        "docs",
         "CHANGELOG.md",
         "LICENSE.md",
         "skills/inter-agent-doctor/SKILL.md",

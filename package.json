@@ -8,8 +8,8 @@
     "watch": "tsc --watch",
     "typecheck": "tsc --noEmit",
     "test": "tsc -p tsconfig.test.json && node --test --test-concurrency=1 dist-tests/tests/typescript/*.test.js",
-    "format": "prettier --write src/index.ts src/control.ts src/mailbox.ts \"tests/**/*.ts\" README.md package.json tsconfig.json tsconfig.test.json",
-    "format:check": "prettier --check src/index.ts src/control.ts src/mailbox.ts \"tests/**/*.ts\" README.md package.json tsconfig.json tsconfig.test.json",
+    "format": "prettier --write src/index.ts src/control.ts src/mailbox.ts \"tests/**/*.ts\" README.md CONTRIBUTING.md docs package.json tsconfig.json tsconfig.test.json",
+    "format:check": "prettier --check src/index.ts src/control.ts src/mailbox.ts \"tests/**/*.ts\" README.md CONTRIBUTING.md docs package.json tsconfig.json tsconfig.test.json",
     "prepublishOnly": "npm run format:check && npm run typecheck && npm test && npm run build"
   },
   "keywords": [
@@ -71,6 +71,7 @@
     "src/control.ts",
     "src/mailbox.ts",
     "README.md",
+    "docs",
     "CHANGELOG.md",
     "LICENSE.md",
     "skills/inter-agent-doctor/SKILL.md"
