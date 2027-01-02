@@ -583,7 +583,7 @@ def test_pi_package_declares_pi_runtime_peers() -> None:
     manifest = json.loads(PI_PACKAGE.read_text(encoding="utf-8"))
 
     assert manifest["name"] == "@arcanemachine/inter-agent-pi"
-    assert manifest["version"] == "0.7.1"
+    assert manifest["version"] == "0.7.2"
     assert manifest.get("private") is not True
     assert "pi-package" in manifest["keywords"]
     assert manifest["pi"]["extensions"] == ["./src/index.ts"]
@@ -1016,7 +1016,7 @@ def test_pi_setup_is_explicit_and_uses_managed_python_pip() -> None:
     assert "ctx.ui.confirm" in content
     assert "INTER_AGENT_PI_SETUP_PYTHON" in content
     assert "INTER_AGENT_PI_SETUP_SOURCE" in content
-    assert 'const SETUP_HELPER_REQUIREMENT = "inter-agent-pi~=0.3.2"' in content
+    assert 'const SETUP_HELPER_REQUIREMENT = "inter-agent-pi~=0.3.3"' in content
     assert '"-I",\n      "-m",\n      "venv"' in content
     assert (
         '"-I",\n    "-m",\n    "pip",\n    "--isolated",\n    "install",\n    "--upgrade"'

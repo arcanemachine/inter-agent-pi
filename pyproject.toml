@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inter-agent-pi"
-version = "0.3.2"
+version = "0.3.3"
 description = "Pi helper for the inter-agent message bus: connect listener and command-line tools"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,7 +17,7 @@ classifiers = [
   "Topic :: Communications",
 ]
 dependencies = [
-  "inter-agent-core==0.4.0",
+  "inter-agent-core==0.4.1",
   "websockets==16.0",
 ]
 
@@ -34,7 +34,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-inter-agent-core = { git = "https://github.com/arcanemachine/inter-agent-core", rev = "d339e60b8b9ef6eacfb4b7e63733e64750f183dd" }
+inter-agent-core = { git = "https://github.com/arcanemachine/inter-agent-core", rev = "17f398b88a4a785ef697fbcef56e539feb3f0df6" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
